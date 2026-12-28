@@ -1,0 +1,312 @@
+#!/data/data/com.termux/files/usr/bin/bash
+set -euo pipefail
+
+# Generate, surf live with zero-reboot 2.5s crossfades, save, or edit space presets.
+# Usage:
+#   ./random.sh                              # Interactive live crossfading seed surfer
+#   ./random.sh 4242                         # Start surfer on deterministic seed 4242
+#   ./random.sh --mood orbital               # Filter surfer to a specific cosmic mood
+#   ./random.sh 4242 --save [out.scd]        # Save seed 4242 -> presets/seed_4242.scd
+#   ./random.sh 4242 --edit [out.scd]        # Save & open directly in live editor
+#   ./random.sh 4242 --print                 # Print generated preset to stdout & exit
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+TMP_BASE="${TMPDIR:-/data/data/com.termux/files/usr/tmp}"
+
+SEED=""
+MOOD="auto"
+MODE="play"
+DEST=""
+
+MOOD_CYCLE=("auto" "drift" "cathedral" "orbital" "starlight" "monolith")
+
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --mood)
+            if [[ $# -lt 2 ]]; then
+                echo "ERROR: --mood requires one of: auto, drift, cathedral, orbital, starlight, monolith" >&2
+                exit 1
+            fi
+            MOOD="$2"
+            shift 2
+            ;;
+        --save)
+            MODE="save"
+            shift
+            if [[ $# -gt 0 && "$1" != --* ]]; then
+                DEST="$1"
+                shift
+            fi
+            ;;
+        --edit)
+            MODE="edit"
+            shift
+            if [[ $# -gt 0 && "$1" != --* ]]; then
+                DEST="$1"
+                shift
+            fi
+            ;;
+        --print)
+            MODE="print"
+            shift
+            ;;
+        -h|--help)
+            sed -n '4,11p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+            exit 0
+            ;;
+        --*)
+            echo "ERROR: Unknown option: $1" >&2
+            exit 1
+            ;;
+        *)
+            if [[ -z "$SEED" ]]; then
+                SEED="$1"
+                shift
+            else
+                echo "ERROR: Unexpected argument: $1" >&2
+                exit 1
+            fi
+            ;;
+    esac
+done
+
+new_seed() {
+    python3 -c 'import secrets; print(secrets.randbelow(900000) + 100000)'
+}
+
+if [[ -z "$SEED" ]]; then
+    SEED="$(new_seed)"
+fi
+
+if [[ "$MODE" == "print" ]]; then
+    python3 "$SCRIPT_DIR/space/generate_random.py" --seed "$SEED" --mood "$MOOD"
+    exit 0
+fi
+
+if [[ "$MODE" == "save" ]]; then
+    SAVE_DEST="${DEST:-$SCRIPT_DIR/presets/seed_${SEED}.scd}"
+    mkdir -p "$(dirname "$SAVE_DEST")"
+    python3 "$SCRIPT_DIR/space/generate_random.py" --seed "$SEED" --mood "$MOOD" >"$SAVE_DEST"
+    echo "Saved seed $SEED -> $SAVE_DEST"
+    exit 0
+fi
+
+if [[ "$MODE" == "edit" ]]; then
+    EDIT_DEST="${DEST:-$SCRIPT_DIR/presets/seed_${SEED}.scd}"
+    mkdir -p "$(dirname "$EDIT_DEST")"
+    python3 "$SCRIPT_DIR/space/generate_random.py" --seed "$SEED" --mood "$MOOD" >"$EDIT_DEST"
+    echo "Saved seed $SEED -> $EDIT_DEST (opening live editor...)"
+    exec "$SCRIPT_DIR/edit.sh" "$EDIT_DEST"
+fi
+
+# --- Interactive / Live Playback Mode ---
+JACK_RATE="${JACK_RATE:-48000}"
+JACK_PERIOD="${JACK_PERIOD:-960}"
+JACK_LOG="$TMP_BASE/jackd_space.log"
+SURFER_DIR="$TMP_BASE/space_surfer_$$"
+mkdir -p "$SURFER_DIR"
+LIVE_PATCH="$SURFER_DIR/live.scd"
+ENGINE_LOG="$SURFER_DIR/engine.log"
+
+STARTED_JACK=0
+JACK_PID=""
+SC_PID=""
+
+export JACK_NO_AUDIO_RESERVATION=1
+export SC_JACK_DEFAULT_OUTPUTS="system"
+export SC_JACK_DEFAULT_INPUTS=""
+export SPACE_PATCH="$LIVE_PATCH"
+
+cleanup() {
+    if [[ -n "$SC_PID" ]]; then
+        kill -TERM "$SC_PID" 2>/dev/null || true
+        wait "$SC_PID" 2>/dev/null || true
+    fi
+    pkill -TERM -x scsynth 2>/dev/null || true
+    if [[ "$STARTED_JACK" -eq 1 && -n "$JACK_PID" ]]; then
+        kill "$JACK_PID" 2>/dev/null || true
+        wait "$JACK_PID" 2>/dev/null || true
+    fi
+    rm -rf "$SURFER_DIR"
+    if command -v termux-wake-unlock >/dev/null 2>&1; then
+        termux-wake-unlock || true
+    fi
+}
+trap cleanup INT TERM EXIT
+
+# Generate or retrieve cached session file for (seed, mood) and activate it
+HIST_SEEDS=("$SEED")
+HIST_MOODS=("$MOOD")
+HIST_IDX=0
+
+activate_entry() {
+    local idx="$1"
+    local s="${HIST_SEEDS[$idx]}"
+    local m="${HIST_MOODS[$idx]}"
+    local cache_file="$SURFER_DIR/seed_${s}_${m}.scd"
+    if [[ ! -f "$cache_file" ]]; then
+        python3 "$SCRIPT_DIR/space/generate_random.py" --seed "$s" --mood "$m" >"$cache_file"
+    fi
+    rm -f "$LIVE_PATCH"
+    cp "$cache_file" "$LIVE_PATCH"
+}
+
+print_banner() {
+    local total="${#HIST_SEEDS[@]}"
+    local num=$((HIST_IDX + 1))
+    local s="${HIST_SEEDS[$HIST_IDX]}"
+    echo ""
+    echo "=== [$num/$total] Seed: $s (mood filter: $MOOD) ==="
+    cat "$LIVE_PATCH"
+    echo "----------------------------------------------------------------------"
+    echo "[Enter/n] Next seed   [p] Previous   [m] Cycle mood ($MOOD)"
+    echo "[s] Save preset       [e] Edit live  [q] Quit"
+}
+
+activate_entry 0
+
+if command -v termux-wake-lock >/dev/null 2>&1; then
+    termux-wake-lock || true
+fi
+
+if ! jack_lsp >/dev/null 2>&1; then
+    echo "Starting JACK2 (opensles, ${JACK_RATE} Hz, period ${JACK_PERIOD})..."
+    jackd -r -d opensles -C 0 -P 2 -r "$JACK_RATE" -p "$JACK_PERIOD" </dev/null >"$JACK_LOG" 2>&1 &
+    JACK_PID=$!
+    STARTED_JACK=1
+
+    ready=0
+    for _ in $(seq 1 20); do
+        if jack_lsp >/dev/null 2>&1; then
+            ready=1
+            break
+        fi
+        if ! kill -0 "$JACK_PID" 2>/dev/null; then
+            echo "ERROR: jackd exited unexpectedly. Log:" >&2
+            cat "$JACK_LOG" >&2 || true
+            exit 1
+        fi
+        sleep 0.25
+    done
+    if [[ "$ready" -ne 1 ]]; then
+        echo "ERROR: Timed out waiting for JACK2. Log:" >&2
+        cat "$JACK_LOG" >&2 || true
+        exit 1
+    fi
+fi
+
+: >"$ENGINE_LOG"
+echo "Starting ambient space engine..."
+sclang "$SCRIPT_DIR/space/engine.scd" </dev/null >"$ENGINE_LOG" 2>&1 &
+SC_PID=$!
+
+sc_ready=0
+for _ in $(seq 1 40); do
+    if grep -q "SPACE_ENGINE_READY" "$ENGINE_LOG" 2>/dev/null; then
+        sc_ready=1
+        break
+    fi
+    if ! kill -0 "$SC_PID" 2>/dev/null; then
+        echo "ERROR: SuperCollider engine exited unexpectedly. Log:" >&2
+        cat "$ENGINE_LOG" >&2 || true
+        exit 1
+    fi
+    sleep 0.25
+done
+
+if [[ "$sc_ready" -ne 1 ]]; then
+    echo "ERROR: Timed out waiting for SuperCollider engine. Log:" >&2
+    cat "$ENGINE_LOG" >&2 || true
+    exit 1
+fi
+
+# Non-interactive fallback when stdin is not a terminal
+if [[ ! -t 0 ]]; then
+    echo "=== Seed: $SEED ==="
+    cat "$LIVE_PATCH"
+    echo "==================="
+    wait "$SC_PID" || true
+    exit 0
+fi
+
+print_banner
+
+while kill -0 "$SC_PID" 2>/dev/null; do
+    if ! IFS= read -rsn1 key; then
+        break
+    fi
+    case "$key" in
+        ""|n|N)
+            if (( HIST_IDX + 1 < ${#HIST_SEEDS[@]} )); then
+                HIST_IDX=$((HIST_IDX + 1))
+            else
+                NEXT_S="$(new_seed)"
+                HIST_SEEDS+=("$NEXT_S")
+                HIST_MOODS+=("$MOOD")
+                HIST_IDX=$(( ${#HIST_SEEDS[@]} - 1 ))
+            fi
+            activate_entry "$HIST_IDX"
+            echo "-> Crossfading into seed ${HIST_SEEDS[$HIST_IDX]}..."
+            print_banner
+            ;;
+        p|P)
+            if (( HIST_IDX > 0 )); then
+                HIST_IDX=$((HIST_IDX - 1))
+                activate_entry "$HIST_IDX"
+                echo "<- Crossfading back to seed ${HIST_SEEDS[$HIST_IDX]}..."
+                print_banner
+            else
+                echo "(Already at first seed in session history)"
+            fi
+            ;;
+        m|M)
+            next_mood="auto"
+            for i in "${!MOOD_CYCLE[@]}"; do
+                if [[ "${MOOD_CYCLE[$i]}" == "$MOOD" ]]; then
+                    next_idx=$(( (i + 1) % ${#MOOD_CYCLE[@]} ))
+                    next_mood="${MOOD_CYCLE[$next_idx]}"
+                    break
+                fi
+            done
+            MOOD="$next_mood"
+            NEXT_S="$(new_seed)"
+            HIST_SEEDS+=("$NEXT_S")
+            HIST_MOODS+=("$MOOD")
+            HIST_IDX=$(( ${#HIST_SEEDS[@]} - 1 ))
+            activate_entry "$HIST_IDX"
+            echo "-> Mood filter: $MOOD | Crossfading into seed $NEXT_S..."
+            print_banner
+            ;;
+        s|S)
+            CUR_S="${HIST_SEEDS[$HIST_IDX]}"
+            SAVE_FILE="$SCRIPT_DIR/presets/seed_${CUR_S}.scd"
+            mkdir -p "$(dirname "$SAVE_FILE")"
+            cp "$LIVE_PATCH" "$SAVE_FILE"
+            echo "Saved -> $SAVE_FILE"
+            ;;
+        e|E)
+            CUR_S="${HIST_SEEDS[$HIST_IDX]}"
+            CUR_M="${HIST_MOODS[$HIST_IDX]}"
+            SAVE_FILE="$SCRIPT_DIR/presets/seed_${CUR_S}.scd"
+            CACHE_FILE="$SURFER_DIR/seed_${CUR_S}_${CUR_M}.scd"
+            mkdir -p "$(dirname "$SAVE_FILE")"
+            cp "$LIVE_PATCH" "$SAVE_FILE"
+            # Point LIVE_PATCH symlink at SAVE_FILE so editor saves hot-reload live with zero audio drop
+            ln -sf "$SAVE_FILE" "$LIVE_PATCH"
+            if [[ -n "${EDITOR:-}" ]]; then
+                "$EDITOR" "$SAVE_FILE"
+            else
+                nano "$SAVE_FILE"
+            fi
+            cp "$SAVE_FILE" "$CACHE_FILE"
+            rm -f "$LIVE_PATCH"
+            cp "$SAVE_FILE" "$LIVE_PATCH"
+            echo "Saved edits -> $SAVE_FILE (audio still running)"
+            print_banner
+            ;;
+        q|Q)
+            echo "Stopping ambient space surfer..."
+            break
+            ;;
+    esac
+done

@@ -97,22 +97,67 @@ VOICING_TEMPLATES: tuple[tuple[int, int, int], ...] = (
 )
 
 # Mode-aware anhemitonic pentatonic degree maps (zero semitones & zero tritones in every mode):
-# Minor pentatonic: 1, b3, 4, 5, b7, 8 -> scale degrees (0, 2, 3, 4, 6, 7)
-# Major pentatonic: 1, 2, 3, 5, 6, 8  -> scale degrees (0, 1, 2, 4, 5, 7)
-PENTATONIC_MINOR = (0, 2, 3, 4, 6, 7)
-PENTATONIC_MAJOR = (0, 1, 2, 4, 5, 7)
+# Minor pentatonic: 1, b3, 4, 5, b7, 8, b10, 11 -> scale degrees (0, 2, 3, 4, 6, 7, 9, 10)
+# Major pentatonic: 1, 2, 3, 5, 6, 8, 9, 10     -> scale degrees (0, 1, 2, 4, 5, 7, 8, 9)
+PENTATONIC_MINOR = (0, 2, 3, 4, 6, 7, 9, 10)
+PENTATONIC_MAJOR = (0, 1, 2, 4, 5, 7, 8, 9)
 
-# Arpeggios store abstract pentatonic slot indices (0..5) and always include a breathing Rest().
-ARP_PATTERNS: tuple[tuple[str, tuple[int | None, ...], tuple[float, ...]], ...] = (
+# Arpeggios store abstract pentatonic slot indices (0..7) and always include a breathing Rest().
+# Duration options are either uniform step floats (e.g. (0.5, 0.75, 1.0)) or explicit rhythmic
+# tuples matching the pattern length (e.g. ((0.75, 0.75, 1.0, ...),)).
+ARP_PATTERNS: tuple[
+    tuple[str, tuple[int | None, ...], tuple[float | tuple[float, ...], ...]], ...
+] = (
     ("rising_arp", (0, 1, 3, 5, 3, 1, 0, None), (0.5, 0.75, 1.0)),
     ("berlin_pulse", (0, 3, 1, 3, 0, 2, 4, None), (0.5, 0.75)),
     ("stardust_cascade", (5, 3, 1, 0, None, 4, 3, 1, 0, None), (0.5, 0.75, 1.0)),
     ("orbital_cycle", (0, 3, 5, 3, 1, 4, 3, None), (0.75, 1.0)),
     ("glass_pendulum", (0, 1, 3, 1, 0, 2, 3, None), (0.5, 0.75, 1.0)),
+    ("comet_spiral", (0, 3, 5, 6, 5, 3, 2, None), (0.5, 0.75, 1.0)),
+    ("binary_orbit", (0, 4, 0, 5, 0, 3, 1, None), (0.5, 0.75)),
+    ("eclipse_stair", (6, 5, 3, 4, 3, 1, 2, 0, None), (0.5, 0.75, 1.0)),
+    ("quasar_skip", (0, 3, None, 5, 4, 1, None, 3, 0, None), (0.5, 0.75)),
+    ("solar_loom", (0, 2, 4, 1, 3, 5, 2, 4, 6, None), (0.5, 0.75)),
+    ("lunar_ripple", (3, 5, 6, 7, 5, 4, 3, None), (0.75, 1.0)),
+    (
+        "tachyon_echo",
+        (0, 3, 5, None, 4, 1, 3, None),
+        ((0.75, 0.75, 1.0, 0.5, 0.75, 0.75, 1.0, 0.5),),
+    ),
+    ("nebula_weave", (0, 1, 4, 3, 5, 2, None), (0.5, 0.75, 1.0)),
+    ("velvet_cascade", (5, 4, 3, None, 4, 3, 1, None, 3, 1, 0, None), (0.5, 0.75)),
+    ("pulsar_pendulum", (5, 0, 5, 1, 5, 3, 4, None), (0.5, 0.75)),
+    ("phase_five", (0, 3, 5, 2, None), (0.5, 0.75, 1.0)),
+    (
+        "astral_waltz",
+        (0, 2, 3, 5, 3, 2, None),
+        ((0.5, 0.5, 1.0, 0.5, 0.5, 1.0, 1.0),),
+    ),
+    ("horizon_mirror", (0, 2, 5, 7, 5, 2, 0, None), (0.5, 0.75, 1.0)),
+    (
+        "cosmic_clave",
+        (0, 3, 4, 0, 5, 3, 1, None),
+        ((0.75, 0.75, 0.5, 0.75, 0.75, 0.5, 1.0, 1.0),),
+    ),
+    ("drift_ladder", (0, 2, 1, 3, None, 2, 4, 3, 5, None), (0.5, 0.75)),
+    ("zenith_fall", (7, 6, 5, 3, None, 5, 3, 1, 0, None), (0.5, 0.75, 1.0)),
+    (
+        "event_horizon",
+        (0, 3, 5, 1, 4, 6, None),
+        ((1.0, 0.5, 0.5, 1.0, 0.5, 0.5, 1.0),),
+    ),
+    ("quartal_bloom", (0, 2, 5, 1, 3, 6, 4, None), (0.75, 1.0)),
+    ("silver_thread", (2, 4, 5, 4, None, 3, 5, 6, 5, None), (0.5, 0.75)),
+    (
+        "meteor_trail",
+        (6, 5, 3, 1, 0, None),
+        ((0.5, 0.5, 0.75, 1.0, 1.25, 1.0),),
+    ),
+    ("solstice_loop", (0, 1, 4, 3, 1, None), (0.5, 0.75, 1.0)),
 )
 
-# Contemplative motifs store pentatonic slot indices (0..5), except "suspended_dawn" which uses
-# direct scale degrees (0, 1, 4) = [root, 2nd, 5th] identical in all 4 modes.
+# Contemplative motifs store pentatonic slot indices (0..7), except universal [1, 2, 5] patterns
+# ("suspended_dawn", "floating_ninth") which use direct scale degrees identical in all 4 modes.
 MOTIF_PATTERNS: tuple[
     tuple[str, tuple[int | None, ...], tuple[tuple[float, ...], ...], bool], ...
 ] = (
@@ -151,6 +196,69 @@ MOTIF_PATTERNS: tuple[
         (0, 1, 4, None, 4, 1, 0, None),
         ((1.5, 1.5, 3.0, 2.0, 1.5, 1.5, 3.0, 2.0),),
         True,
+    ),
+    (
+        "distant_beacon",
+        (0, 3, None, 5, None, 3, None),
+        ((2.0, 3.0, 4.0, 2.5, 3.5, 3.0, 4.0),),
+        False,
+    ),
+    (
+        "celestial_arch",
+        (0, 2, 3, 5, 6, None, 5, 3, 1, None),
+        ((1.5, 1.5, 2.0, 2.0, 3.0, 2.5, 1.5, 2.0, 3.0, 3.0),),
+        False,
+    ),
+    (
+        "drifting_chimes",
+        (5, None, 6, 4, None, 3, 1, None, 0, None),
+        ((2.5, 2.0, 1.5, 2.5, 3.0, 1.5, 2.5, 2.0, 3.5, 3.0),),
+        False,
+    ),
+    (
+        "cathedral_bell",
+        (5, None, 4, None, 3, None, 0, None),
+        (
+            (3.0, 2.0, 3.0, 2.0, 3.0, 2.0, 4.0, 3.0),
+            (2.5, 1.5, 2.5, 1.5, 2.5, 1.5, 3.5, 2.5),
+        ),
+        False,
+    ),
+    (
+        "aurora_ribbon",
+        (4, 3, None, 5, 3, None, 1, 0, None),
+        ((1.5, 2.5, 2.0, 1.5, 2.5, 2.0, 1.5, 3.0, 3.5),),
+        False,
+    ),
+    (
+        "deep_sonar",
+        (0, None, 3, None, 2, 0, None),
+        ((2.5, 3.5, 2.5, 3.0, 1.5, 3.0, 4.0),),
+        False,
+    ),
+    (
+        "crystalline_drop",
+        (7, 5, None, 6, 4, None, 5, 3, None),
+        ((1.5, 2.5, 2.5, 1.5, 2.5, 2.5, 1.5, 3.0, 3.0),),
+        False,
+    ),
+    (
+        "floating_ninth",
+        (0, 4, 7, None, 1, 4, None, 0, None),
+        ((2.0, 2.0, 3.0, 2.5, 1.5, 2.5, 2.0, 3.0, 3.5),),
+        True,
+    ),
+    (
+        "tidal_sigh",
+        (1, 3, 4, None, 3, 1, 0, None),
+        ((2.0, 1.5, 3.0, 2.5, 1.5, 2.0, 3.5, 3.0),),
+        False,
+    ),
+    (
+        "midnight_constellation",
+        (0, 5, None, 2, 6, None, 3, 1, None, 0, None),
+        ((1.5, 2.5, 2.5, 1.5, 2.5, 2.5, 1.5, 2.0, 2.0, 3.0, 3.0),),
+        False,
     ),
 )
 
@@ -509,11 +617,19 @@ def build_motif(
 
     if style_pref == "arp":
         pat_name, slots, dur_opts = rng.choice(ARP_PATTERNS)
-        safe_durs = tuple(d for d in dur_opts if (d * 60.0 / bpm) >= 0.34)
-        if not safe_durs:
-            safe_durs = (0.75,) if (0.75 * 60.0 / bpm) >= 0.34 else (1.0,)
-        step_dur = rng.choice(safe_durs)
-        durs_list = [step_dur] * len(slots)
+        choice = rng.choice(dur_opts)
+        if isinstance(choice, tuple):
+            durs_list = list(choice)
+            if (min(durs_list) * 60.0 / bpm) < 0.34:
+                durs_list = [round(d * 1.5, 2) for d in durs_list]
+        else:
+            safe_durs = tuple(
+                d for d in dur_opts if isinstance(d, (int, float)) and (d * 60.0 / bpm) >= 0.34
+            )
+            if not safe_durs:
+                safe_durs = (0.75,) if (0.75 * 60.0 / bpm) >= 0.34 else (1.0,)
+            step_dur = rng.choice(safe_durs)
+            durs_list = [step_dur] * len(slots)
         direct_degrees = False
         style = "arp"
         voice_pool = tuple(v for v in ARP_MOTIF_VOICES if v != chord_voice) or ARP_MOTIF_VOICES

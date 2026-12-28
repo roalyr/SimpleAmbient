@@ -52,7 +52,7 @@ s.waitForBoot({
         level = level.clip(0.0, 1.0).lag(1.2);
 
         dry = In.ar(inBus, 2);
-        dry = HPF.ar(LeakDC.ar(dry), 32);
+        dry = HPF.ar(LeakDC.ar(dry), 27);
 
         // Keep sub-bass (<135 Hz) mono-coherent and out of the reverb tank
         lowDry = LPF.ar(dry, 135);
@@ -95,7 +95,7 @@ s.waitForBoot({
         oct = SinOsc.ar([freq * 1.998, freq * 2.002], 0, 0.14 + (warmth * 0.20));
         cutoff = (LFNoise1.kr(0.06).exprange(freq * 2.2, freq * (3.5 + (warmth * 6.5))) * arcTone).clip(110, 3200);
         sig = LPF.ar(fund + tri + oct, cutoff);
-        sig = LeakDC.ar(HPF.ar(sig, 32));
+        sig = LeakDC.ar(HPF.ar(sig, 28));
         Out.ar(out, sig * env * level * arcGain * 0.48);
     }).add;
 
@@ -178,7 +178,7 @@ s.waitForBoot({
         gLag = arcGlide.clip(0.5, 24.0);
         arcGain = arcGain.clip(0.0, 1.3).lag(gLag);
         arcTone = arcTone.clip(0.4, 1.35).lag(gLag);
-        freq = (freq * shift.clip(-24, 24).lag(1.05).midiratio).clip(32, 660);
+        freq = (freq * shift.clip(-24, 24).lag(1.05).midiratio).clip(28, 660);
         rate = rate.clip(0.02, 1.5);
         depth = depth.clip(0.0, 1.0);
         level = level.clip(0.0, 1.0);
@@ -190,7 +190,7 @@ s.waitForBoot({
         oct = SinOsc.ar(freq * [1.998, 2.002]) * 0.22;
         filtFreq = (freq * (2.5 + (lfo * 5.0)) * arcTone).clip(140, 4200);
         sig = LPF.ar(fund + fifth + oct, filtFreq) * lfo;
-        sig = LeakDC.ar(HPF.ar(sig, 34));
+        sig = LeakDC.ar(HPF.ar(sig, 30));
         Out.ar(out, sig * env * level * arcGain * 0.46);
     }).add;
 
@@ -285,7 +285,7 @@ s.waitForBoot({
         gLag = arcGlide.clip(0.5, 24.0);
         arcGain = arcGain.clip(0.0, 1.3).lag(gLag);
         arcTone = arcTone.clip(0.4, 1.35).lag(gLag);
-        freq = (freq * shift.clip(-24, 24).lag(1.05).midiratio).clip(32, 360);
+        freq = (freq * shift.clip(-24, 24).lag(1.05).midiratio).clip(28, 360);
         metal = metal.clip(0.0, 1.0);
         depth = depth.clip(0.0, 1.0);
         level = level.clip(0.0, 1.0);
@@ -305,8 +305,8 @@ s.waitForBoot({
             level: 0.75
         );
         sig = sub + LPF.ar((exc * 0.24) + comb + (res * (0.32 + (metal * 0.42))), ((2200 + (metal * 1800)) * arcTone).clip(500, 5200));
-        sig = LeakDC.ar(HPF.ar(sig, 36));
-        Out.ar(out, sig * env * level * arcGain * 0.50);
+        sig = LeakDC.ar(HPF.ar(sig, 30));
+        Out.ar(out, sig * env * level * arcGain * 0.68);
     }).add;
 
     // --- Layer 10: Drifting Luminous Aurora Arc ---
@@ -402,7 +402,7 @@ s.waitForBoot({
         raw = (Saw.ar([freq * 0.9965, freq * 1.0035]).sum * 0.34) + (Pulse.ar(freq, 0.45) * 0.15);
         cutoff = (freq * (1.35 + (fEnv * (1.8 + (tone * 4.2))))).clip(170, 5200);
         sig = LeakDC.ar(HPF.ar(RLPF.ar(raw, cutoff, 0.64), 58));
-        Out.ar(out, Pan2.ar(sig * env * amp * 1.15, pan));
+        Out.ar(out, Pan2.ar(sig * env * amp * 0.88, pan));
     }).add;
 
     // --- Sequence Voice E: Drawbar Cathedral Space Organ / Harmonium ---
@@ -486,7 +486,7 @@ s.waitForBoot({
             + (LFTri.ar(f) * (0.16 + (tone * 0.18)))
             + (SinOsc.ar(f * 2.0) * (0.06 + (tone * 0.10)));
         sig = LeakDC.ar(HPF.ar(LPF.ar(core + breath, (f * (2.6 + (tone * 4.5))).clip(360, 6800)), 110));
-        Out.ar(out, Pan2.ar(sig * env * amp * 0.22, pan));
+        Out.ar(out, Pan2.ar(sig * env * amp * 0.29, pan));
     }).add;
 
     s.sync;
@@ -577,14 +577,15 @@ s.waitForBoot({
     };
 
     ~computeLayerShift = { |item|
-        var bShift, homePc, diff, shiftVal;
+        var bShift, homePc, diff, minMidi, shiftVal;
         bShift = if (~blockShiftLayers) { ~blockSemi } { 0 };
         if ((item[\role] == \low) and: { item[\followChords] } and: { ~followBassActive } and: { ~currentChordRootPc.notNil }) {
             homePc = item[\baseMidi].round.asInteger % 12;
             diff = (~currentChordRootPc - homePc) % 12;
             if (diff > 6) { diff = diff - 12; };
+            minMidi = (item[\baseMidi] - 4.0).clip(28.0, 33.0);
             shiftVal = bShift + diff;
-            while { (item[\baseMidi] + shiftVal) < 33 } { shiftVal = shiftVal + 12; };
+            while { (item[\baseMidi] + shiftVal) < minMidi } { shiftVal = shiftVal + 12; };
             while { (item[\baseMidi] + shiftVal) > 46 } { shiftVal = shiftVal - 12; };
             shiftVal;
         } {

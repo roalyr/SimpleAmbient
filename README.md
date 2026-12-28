@@ -10,7 +10,7 @@ cd ~/audio-as-code
 ./edit.sh                         # Open patch.scd with live audio — save to crossfade
 ./play.sh presets/deep_void.scd   # Just listen (or hot-reload on save; Ctrl+C to stop)
 ./random.sh                       # Live seed surfer (Enter=next, p=prev, m=mood, s=save, e=edit)
-./random.sh --mood orbital        # Surf a specific mood (drift|cathedral|orbital|starlight|monolith)
+./random.sh --mood dark           # Surf a specific mood (drift|cathedral|orbital|starlight|monolith|dark)
 ./random.sh 4242                  # Replay/surf starting from a specific seed
 ./random.sh 4242 --save           # Save a favorite seed -> presets/seed_4242.scd
 ./random.sh 4242 --edit           # Save & open seed directly in live hot-reload editor
@@ -43,7 +43,7 @@ Most knobs are `0.0` to `1.0`. `freq` is in Hz. Comment out a line with `//` to 
 | `~abyss.value(...)` | Warm resonant harmonic chamber | `freq`, `metal`, `depth`, `level`, `followChords` |
 | `~comet.value(...)` | Drifting luminous aurora arc | `freq`, `speed`, `tail`, `level` |
 | `~chords.value(...)` | Slow or flowing chord progression | `progression`, `durs`, `level`, `tone`, `attack`, `release`, `followBass`, `voice` (`\swell`, `\keys`, `\brass`, `\organ`, `\glass`) |
-| `~motif.value(...)` | Sparse chime/arp note sequence | `notes`, `durs`, `voice` (`\bell`, `\pluck`, `\marimba`, `\keys`, `\flute`, `\swell`, `\glass`), `release`, `level`, `tone`, `panSpread`, `followChords` |
+| `~motif.value(...)` | Sparse chime/arp note sequence | `notes`, `durs`, `voice` (`\bell`, `\pluck`, `\marimba`, `\keys`, `\flute`, `\swell`, `\glass`, `\brass`, `\organ`), `release`, `level`, `tone`, `panSpread`, `followChords` |
 
 ## Mood Profiles (`--mood`)
 
@@ -52,11 +52,12 @@ Each mood couples tempo, reverb character, chord register/cadence, instrument pa
 | Mood | Tempo | Character |
 | --- | --- | --- |
 | `auto` | — | Pick a mood automatically from the seed (default) |
-| `drift` | `54–70 BPM` | Slow meditative cosmic drift, lush space, deep pads & sparse motifs |
-| `cathedral` | `58–76 BPM` | Celestial choir & organ/brass harmonies, wide resonant halls |
+| `drift` | `50–70 BPM` | Slow meditative cosmic drift, lush space, deep pads & sparse motifs |
+| `cathedral` | `56–76 BPM` | Celestial choir & organ/brass harmonies, wide resonant halls |
 | `orbital` | `66–94 BPM` | Rhythmic cosmic sequencer flow, crisp space, arps & flowing chords |
 | `starlight` | `60–84 BPM` | Weightless crystalline sparkle, brighter modal tilt, high shimmer & chimes |
-| `monolith` | `52–66 BPM` | Deep cinematic space drone, low-register dark harmonies & slow swells |
+| `monolith` | `44–62 BPM` | Monumental dark-cinematic space drone, low harmonies & slow swells |
+| `dark` | `38–58 BPM` | Brooding subterranean dark ambient, sub-bass gravity, damped caverns & Phrygian shadows |
 
 ## Presets
 

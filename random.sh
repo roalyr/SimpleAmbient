@@ -18,16 +18,17 @@ MOOD="auto"
 MODE="play"
 DEST=""
 
-MOOD_CYCLE=("auto" "drift" "cathedral" "orbital" "starlight" "monolith")
+MOOD_CYCLE=("auto" "drift" "cathedral" "orbital" "starlight" "monolith" "dark")
 
 mood_desc() {
     case "$1" in
         auto)      echo "pick a mood automatically from the seed" ;;
-        drift)     echo "slow meditative cosmic drift, 54-70 BPM" ;;
-        cathedral) echo "choir & organ/brass harmonies, 58-76 BPM" ;;
+        drift)     echo "slow meditative cosmic drift, 50-70 BPM" ;;
+        cathedral) echo "choir & organ/brass harmonies, 56-76 BPM" ;;
         orbital)   echo "rhythmic arps & flowing chords, 66-94 BPM" ;;
         starlight) echo "bright crystalline shimmer & chimes, 60-84 BPM" ;;
-        monolith)  echo "deep low-register drone & swells, 52-66 BPM" ;;
+        monolith)  echo "monumental dark-cinematic drone & swells, 44-62 BPM" ;;
+        dark)      echo "brooding subterranean dark ambient & Phrygian shadows, 38-58 BPM" ;;
         *)         echo "$1" ;;
     esac
 }
@@ -36,7 +37,7 @@ while [[ $# -gt 0 ]]; do
     case "$1" in
         --mood)
             if [[ $# -lt 2 ]]; then
-                echo "ERROR: --mood requires one of: auto, drift, cathedral, orbital, starlight, monolith" >&2
+                echo "ERROR: --mood requires one of: auto, drift, cathedral, orbital, starlight, monolith, dark" >&2
                 exit 1
             fi
             MOOD="$2"

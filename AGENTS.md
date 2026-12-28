@@ -7,7 +7,7 @@ High-signal invariants and regression guards for working on this repository. Rea
 Termux + SuperCollider 3.14 + JACK2 (OpenSL ES) setup for live-coded, hot-reloading ambient space music (licensed under GNU GPLv3 — see `LICENSE`).
 
 - **`space/engine.scd`** — Audio engine: master bus, 10 texture SynthDefs, 9 sequence SynthDefs (`\space_bell`, `\space_swell`, `\space_keys`, `\space_brass`, `\space_organ`, `\space_glass`, `\space_pluck`, `\space_marimba`, `\space_flute`), `~arc`, `~blocks`, `~chords`, `~motif`, and click-free hot-reload loop. **Core SuperCollider UGens only (no `sc3-plugins`).**
-- **`space/generate_random.py`** — Deterministic seeded preset generator (stdlib Python only) with mood archetypes, 4 modes, band-balanced layers, validated voicings, and tweak-friendly headers/companions.
+- **`space/generate_random.py`** — Deterministic seeded preset generator (stdlib Python only) with 6 mood archetypes (including `dark`), 5 modes (including `phrygian`), band-balanced layers, validated voicings, and tweak-friendly headers/companions.
 - **`random.sh`** — Interactive live crossfading seed surfer (single persistent `sclang` process) plus `--mood`, `--save`, `--edit`, `--print`.
 - **`edit.sh` / `play.sh` / `render.sh`** — Live editor, listener, and offline WAV renderer (`recordings/*.wav`).
 - **`patch.scd` & `presets/*.scd`** — Active user patch and saved presets (must stay 100% backward-compatible).
@@ -39,7 +39,7 @@ Termux + SuperCollider 3.14 + JACK2 (OpenSL ES) setup for live-coded, hot-reload
 
 ### Safe `.clip()` Pitch Floors
 Keep SynthDef lower `.clip()` bounds well below the lowest shifted/transposed note so layers never freeze on a floor while others transpose:
-- `void`: `28 Hz` | `pulse`, `abyss`: `32 Hz` | `swell`, `keys`, `brass`, `organ`: `40 Hz` | `nebula`: `45 Hz`
+- `void`, `pulse`, `abyss`: `28 Hz` | `swell`, `keys`, `brass`, `organ`: `40 Hz` | `nebula`: `45 Hz`
 - `choir`, `comet`, `bell`, `pluck`, `marimba`, `glass`: `55 Hz` | `shimmer`: `80 Hz` | `ice`, `pulsar`, `flute`: `110 Hz`
 
 ### NRT Loudness Calibration Targets
@@ -65,6 +65,7 @@ Measure every new or modified SynthDef in NRT (no NaN/Inf, clean headroom, balan
 - **Mode-safe progressions (zero diminished chords):**
   - `dorian`: omit degree `5` (`vi°`)
   - `natural_minor`: omit degree `1` (`ii°`)
+  - `phrygian`: omit degree `4` (`v°`); exclude `shimmer` (`14.midiratio` M9 clashes with `b2`) and direct `[1,2,5]` motifs (`b2` vs `5` tritone)
   - `mixolydian`: omit degree `2` (`iii°`)
   - `lydian`: omit degree `3` (`#iv°`)
 - **Validated 3-note chord voicings (no post-hoc `±12` folding):** Reject any voicing with `len != 3` or pairwise interval in `{1, 2, 6, 11, 13}`. Accept `(0, 4, 8)` add9 only when `n2 - n0 == 14`. Enforce low-interval limit: whenever `n0 < 48` (`C3`), require `n1 - n0 >= 7`.
@@ -74,8 +75,8 @@ Measure every new or modified SynthDef in NRT (no NaN/Inf, clean headroom, balan
   - Force `shiftLayers: true` whenever `semis` contains any non-zero shift.
   - Never stack negative `semi` and `-12` `motifOct` in the same block.
   - Align `blockBeats` to integer multiples of `chord_cycle_beats` with `blockBeats * 60 / bpm >= 16s`.
-  - Keep Block 1 `~arc` energy inviting (`>= 0.52`, typically `0.68..0.78`) before quiet valleys (`0.42..0.45`).
-  - Detect true chord root across inversions (`[0,3,7]`, `[0,4,7]`, `[0,2,7]`) rather than assuming `chord[0]` is root. Fold tracked bass shifts into `MIDI 33..46` (`55..116 Hz`). Snap motif notes to semitone-/tritone-free chord pools (`m7`, `add9`, `7sus2`).
+  - Keep Block 1 `~arc` energy inviting (`>= 0.52`, typically `0.58..0.78`) before quiet valleys (`0.36..0.45`).
+  - Detect true chord root across inversions (`[0,3,7]`, `[0,4,7]`, `[0,2,7]`) rather than assuming `chord[0]` is root. Fold tracked bass shifts into `MIDI 33..46` (`55..116 Hz`), or down to `MIDI 28..46` (`41..116 Hz`) when `baseMidi` is intentionally placed in the dark sub-bass octave. Snap motif notes to semitone-/tritone-free chord pools (`m7`, `add9`, `7sus2`).
 - **Manual-tweakability ergonomics:** Keep formatted lines narrow for Termux `nano`, print mood description + structure summary + MIDI/Hz scale table in the header, and include pre-tuned commented-out `// ~...` companion lines.
 
 ## 5. CLI & Workflow Invariants

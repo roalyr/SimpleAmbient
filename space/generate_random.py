@@ -2,12 +2,14 @@
 """Deterministic seeded random preset generator for space/engine.scd.
 
 Coherence & sound-quality guardrails:
-- Coherent mood archetypes coupling tempo, reverb space/damping, harmony, voices & note density
-- 4 consonant modes (dorian, natural_minor, mixolydian, lydian) with 2/3/4-chord progressions
+- 6 mood archetypes (drift, cathedral, orbital, starlight, monolith, dark) spanning radiant
+  cosmic shimmer through brooding subterranean dark ambient
+- 5 consonant-triad modes (dorian, natural_minor, phrygian, mixolydian, lydian) with 2/3/4-chord cycles
+- Sub-bass dark roots (down to G1 ~49 Hz, shifting down to ~36.7 Hz) and baritone motif octaves
 - 3 chord registers (low_warm with low-interval guard, mid_open, high_airy)
 - 3 cadence styles (short_flow, medium_drift, slow_bloom) with BPM- & voice-scaled envelopes
 - Expanded chord voices (swell, keys, brass, organ, glass) and motif voices (bell, pluck,
-  marimba, keys, flute, swell, glass) calibrated to a balanced mix window
+  marimba, keys, flute, swell, glass, brass, organ) calibrated to a balanced post-master mix
 - Macro arrangement & timbral breathing (~arc) for living multi-minute evolution
 - Chord-following bass (followBass) and chord-aware motif voice leading (followChords)
 - Strict frequency-band balance (at most 1 active layer per band)
@@ -32,20 +34,22 @@ HIGH_BAND = ("shimmer", "ice", "pulsar")
 
 NOTE_NAMES = ("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
 
-# 4 open, contemplative modes
+# 5 modes spanning dark subterranean phrygian/minor through luminous lydian
 SCALES: dict[str, list[int]] = {
     "dorian": [0, 2, 3, 5, 7, 9, 10],
     "natural_minor": [0, 2, 3, 5, 7, 8, 10],
+    "phrygian": [0, 1, 3, 5, 7, 8, 10],
     "mixolydian": [0, 2, 4, 5, 7, 9, 10],
     "lydian": [0, 2, 4, 6, 7, 9, 11],
 }
 
 MAJOR_SCALES = ("mixolydian", "lydian")
-MINOR_SCALES = ("dorian", "natural_minor")
+MINOR_SCALES = ("dorian", "natural_minor", "phrygian")
 
-# Mode-specific consonant 2-, 3-, and 4-chord progressions:
+# Mode-specific consonant 2-, 3-, and 4-chord progressions (zero diminished triads):
 # - dorian: omits dim deg 5 (vi-dim)
 # - natural_minor: omits dim deg 1 (ii-dim)
+# - phrygian: omits dim deg 4 (v-dim); highlights dark bII (deg 1) & bVI (deg 5)
 # - mixolydian: omits dim deg 2 (iii-dim)
 # - lydian: omits dim deg 3 (#iv-dim)
 PROGRESSIONS_BY_SCALE: dict[str, tuple[tuple[str, tuple[int, ...]], ...]] = {
@@ -68,6 +72,15 @@ PROGRESSIONS_BY_SCALE: dict[str, tuple[tuple[str, tuple[int, ...]], ...]] = {
         ("minor_i_VI_III_VII", (0, 5, 2, 6)),
         ("minor_i_VI_VII", (0, 5, 6)),
         ("minor_i_VI_pendulum", (0, 5)),
+    ),
+    "phrygian": (
+        ("phryg_i_bII_i_bVII", (0, 1, 0, 6)),
+        ("phryg_i_bII_iv_i", (0, 1, 3, 0)),
+        ("phryg_i_bVI_bII_i", (0, 5, 1, 0)),
+        ("phryg_i_bVII_bVI_bII", (0, 6, 5, 1)),
+        ("phryg_i_iv_bII", (0, 3, 1)),
+        ("phryg_i_bVI_bVII", (0, 5, 6)),
+        ("phryg_i_bII_pendulum", (0, 1)),
     ),
     "mixolydian": (
         ("mixo_I_VII_IV_I", (0, 6, 3, 0)),
@@ -98,13 +111,12 @@ VOICING_TEMPLATES: tuple[tuple[int, int, int], ...] = (
 
 # Mode-aware anhemitonic pentatonic degree maps (zero semitones & zero tritones in every mode):
 # Minor pentatonic: 1, b3, 4, 5, b7, 8, b10, 11 -> scale degrees (0, 2, 3, 4, 6, 7, 9, 10)
+#   (identical pitch-class offsets [0, 3, 5, 7, 10] across dorian, natural_minor, AND phrygian!)
 # Major pentatonic: 1, 2, 3, 5, 6, 8, 9, 10     -> scale degrees (0, 1, 2, 4, 5, 7, 8, 9)
 PENTATONIC_MINOR = (0, 2, 3, 4, 6, 7, 9, 10)
 PENTATONIC_MAJOR = (0, 1, 2, 4, 5, 7, 8, 9)
 
 # Arpeggios store abstract pentatonic slot indices (0..7) and always include a breathing Rest().
-# Duration options are either uniform step floats (e.g. (0.5, 0.75, 1.0)) or explicit rhythmic
-# tuples matching the pattern length (e.g. ((0.75, 0.75, 1.0, ...),)).
 ARP_PATTERNS: tuple[
     tuple[str, tuple[int | None, ...], tuple[float | tuple[float, ...], ...]], ...
 ] = (
@@ -156,8 +168,8 @@ ARP_PATTERNS: tuple[
     ("solstice_loop", (0, 1, 4, 3, 1, None), (0.5, 0.75, 1.0)),
 )
 
-# Contemplative motifs store pentatonic slot indices (0..7), except universal [1, 2, 5] patterns
-# ("suspended_dawn", "floating_ninth") which use direct scale degrees identical in all 4 modes.
+# Contemplative & dark motifs store pentatonic slot indices (0..7), except [1, 2, 5] patterns
+# ("suspended_dawn", "floating_ninth") which use direct scale degrees in non-Phrygian modes.
 MOTIF_PATTERNS: tuple[
     tuple[str, tuple[int | None, ...], tuple[tuple[float, ...], ...], bool], ...
 ] = (
@@ -270,6 +282,11 @@ BLOCK_ARCS: dict[str, tuple[tuple[int, ...], tuple[int, ...]]] = {
     "stepwise_drift": ((0, -2, -5, 0), (0, 0, 0, -12)),
     "subdominant_wave": ((0, -5, 0, -7), (0, 0, -12, 0)),
     "steady_horizon": ((0, 0, 0, 0), (0, 0, -12, 0)),
+    # Dark / baritone-safe block arcs (motifOcts stay at 0 so low oct_shift=1 motifs never hit sub-bass)
+    "obsidian_stillness": ((0, 0, 0, 0), (0, 0, 0, 0)),
+    "dark_undertow": ((0, 0, -5, -2), (0, 0, 0, 0)),
+    "creeping_halfstep": ((0, -1, -2, 0), (0, 0, 0, 0)),
+    "phrygian_shadow": ((0, 1, 0, -2), (0, 0, 0, 0)),
 }
 
 # Macro arrangement energy arcs (~arc)
@@ -280,30 +297,35 @@ ARC_SHAPES: dict[str, tuple[tuple[float, float, float, float], float]] = {
     "orbital_wave": ((0.76, 1.00, 0.60, 0.92), 5.0),
     "deep_emergence": ((0.52, 0.80, 1.00, 0.44), 8.0),
     "horizon_tide": ((0.70, 0.88, 0.44, 1.00), 6.5),
+    "abyssal_tide": ((0.58, 0.84, 0.36, 0.94), 9.0),
+    "shadow_drift": ((0.64, 0.38, 0.78, 0.96), 8.5),
 }
 
 MOOD_WEIGHTS: tuple[tuple[str, float], ...] = (
-    ("drift", 0.20),
-    ("cathedral", 0.20),
-    ("orbital", 0.24),
-    ("starlight", 0.20),
-    ("monolith", 0.16),
+    ("drift", 0.18),
+    ("cathedral", 0.17),
+    ("orbital", 0.20),
+    ("starlight", 0.16),
+    ("monolith", 0.14),
+    ("dark", 0.15),
 )
 
 MOOD_NAMES = tuple(m for m, _ in MOOD_WEIGHTS)
 
 MOOD_DESCRIPTIONS: dict[str, str] = {
     "auto": "Pick a mood automatically from the seed",
-    "drift": "Slow meditative cosmic drift (54-70 BPM, lush space, deep pads & sparse motifs)",
-    "cathedral": "Celestial choir & organ/brass harmonies (58-76 BPM, wide resonant halls)",
+    "drift": "Slow meditative cosmic drift (50-70 BPM, lush space, deep pads & sparse motifs)",
+    "cathedral": "Celestial choir & organ/brass harmonies (56-76 BPM, wide resonant halls)",
     "orbital": "Rhythmic cosmic sequencer flow (66-94 BPM, crisp space, arps & flowing chords)",
     "starlight": "Weightless crystalline sparkle (60-84 BPM, bright modal tilt, high shimmer & chimes)",
-    "monolith": "Deep cinematic space drone (52-66 BPM, low-register dark harmonies & slow swells)",
+    "monolith": "Monumental dark-cinematic space drone (44-62 BPM, low harmonies & slow swells)",
+    "dark": "Brooding subterranean dark ambient (38-58 BPM, sub-bass gravity, damped caverns & Phrygian shadows)",
 }
 
 CHORD_VOICES = ("swell", "keys", "brass", "organ", "glass")
 ARP_MOTIF_VOICES = ("bell", "pluck", "marimba", "keys")
 SLOW_MOTIF_VOICES = ("bell", "pluck", "marimba", "keys", "flute", "swell", "glass")
+DARK_MOTIF_VOICES = ("bell", "marimba", "keys", "swell", "glass", "brass", "organ")
 
 
 def fmt(val: float, digits: int = 2) -> str:
@@ -338,48 +360,81 @@ def pick_mood(rng: random.Random, requested: str | None = None) -> str:
 
 
 def pick_scale(rng: random.Random, mood: str) -> str:
+    roll = rng.random()
+    if mood == "dark":
+        return "phrygian" if roll < 0.55 else "natural_minor"
     if mood == "monolith":
-        minor_prob = 0.85
-    elif mood in ("drift", "orbital"):
-        minor_prob = 0.65
-    elif mood == "cathedral":
-        minor_prob = 0.55
-    else:  # starlight
-        minor_prob = 0.40
-    if rng.random() < minor_prob:
-        return rng.choice(MINOR_SCALES)
+        if roll < 0.30:
+            return "phrygian"
+        if roll < 0.75:
+            return "natural_minor"
+        return "dorian"
+    if mood in ("drift", "orbital"):
+        if roll < 0.14:
+            return "phrygian"
+        if roll < 0.42:
+            return "natural_minor"
+        if roll < 0.70:
+            return "dorian"
+        return rng.choice(MAJOR_SCALES)
+    if mood == "cathedral":
+        if roll < 0.10:
+            return "phrygian"
+        if roll < 0.35:
+            return "natural_minor"
+        if roll < 0.60:
+            return "dorian"
+        return rng.choice(MAJOR_SCALES)
+    # starlight
+    if roll < 0.22:
+        return "dorian"
+    if roll < 0.35:
+        return "natural_minor"
     return rng.choice(MAJOR_SCALES)
 
 
 def pick_balanced_layers(
-    rng: random.Random, mood: str
+    rng: random.Random, mood: str, scale_name: str
 ) -> tuple[list[str], list[str]]:
     """Select 2-4 active layers (max 1 per band) plus 1 unused companion band layer."""
-    if mood == "orbital":
+    no_shimmer = mood == "dark" or scale_name == "phrygian"
+
+    if mood == "dark":
+        low = rng.choice(("abyss", "abyss", "void", "void", "pulse"))
+        p_mid, p_air, p_high = 0.85, 0.82, 0.28
+        mid_pool = ("nebula", "choir")
+        air_pool = ("solarWind", "solarWind", "comet")
+        high_pool: tuple[str, ...] = ("pulsar", "pulsar", "ice")
+    elif mood == "monolith":
+        low = rng.choice(("abyss", "void", "void"))
+        p_mid, p_air, p_high = 0.88, 0.78, 0.42
+        mid_pool = MID_BAND
+        air_pool = AIR_BAND
+        high_pool = ("pulsar", "ice") if no_shimmer else ("pulsar", "shimmer", "ice")
+    elif mood == "orbital":
         low = rng.choice(("pulse", "pulse", "void", "abyss"))
-        p_mid, p_air, p_high = 0.72, 0.55, 0.62
+        p_mid, p_air, p_high = 0.72, 0.55, 0.60
         mid_pool = ("nebula", "nebula", "choir")
-        high_pool = HIGH_BAND
+        air_pool = AIR_BAND
+        high_pool = ("pulsar", "ice") if no_shimmer else HIGH_BAND
     elif mood == "cathedral":
         low = rng.choice(("void", "void", "abyss"))
-        p_mid, p_air, p_high = 1.0, 0.48, 0.80
+        p_mid, p_air, p_high = 1.0, 0.48, 0.76
         mid_pool = ("choir", "choir", "nebula")
-        high_pool = ("shimmer", "shimmer", "ice")
+        air_pool = AIR_BAND
+        high_pool = ("ice", "pulsar") if no_shimmer else ("shimmer", "shimmer", "ice")
     elif mood == "starlight":
         low = rng.choice(("void", "pulse"))
         p_mid, p_air, p_high = 0.68, 0.82, 1.0
         mid_pool = ("nebula", "nebula", "choir")
-        high_pool = ("ice", "shimmer", "pulsar")
-    elif mood == "monolith":
-        low = rng.choice(("abyss", "void", "void"))
-        p_mid, p_air, p_high = 0.88, 0.82, 0.70
-        mid_pool = MID_BAND
-        high_pool = ("pulsar", "shimmer", "ice")
+        air_pool = AIR_BAND
+        high_pool = ("ice", "pulsar") if no_shimmer else ("ice", "shimmer", "pulsar")
     else:  # drift
         low = rng.choice(("void", "pulse", "abyss"))
-        p_mid, p_air, p_high = 0.82, 0.70, 0.68
+        p_mid, p_air, p_high = 0.82, 0.70, 0.64
         mid_pool = MID_BAND
-        high_pool = HIGH_BAND
+        air_pool = AIR_BAND
+        high_pool = ("pulsar", "ice") if no_shimmer else HIGH_BAND
 
     chosen: list[str] = [low]
     unused_candidates: list[str] = []
@@ -390,9 +445,9 @@ def pick_balanced_layers(
         unused_candidates.append(rng.choice(mid_pool))
 
     if rng.random() < p_air:
-        chosen.append(rng.choice(AIR_BAND))
+        chosen.append(rng.choice(air_pool))
     else:
-        unused_candidates.append(rng.choice(AIR_BAND))
+        unused_candidates.append(rng.choice(air_pool))
 
     if rng.random() < p_high:
         chosen.append(rng.choice(high_pool))
@@ -407,7 +462,7 @@ def pick_balanced_layers(
 
 
 def valid_chord_voicings(
-    root_midi: int,
+    tonal_root_midi: int,
     scale: list[int],
     degree: int,
     min_semi: int,
@@ -415,16 +470,16 @@ def valid_chord_voicings(
 ) -> list[tuple[int, int, int]]:
     """Return consonant 3-note open/triad voicings for the requested register profile."""
     if register == "low_warm":
-        lo_bound = max(43, root_midi + 7, 41 - min_semi)
-        hi_bound = min(67, root_midi + 26)
+        lo_bound = max(42, tonal_root_midi + 7, 40 - min_semi)
+        hi_bound = min(67, tonal_root_midi + 26)
         templates: tuple[tuple[int, int, int], ...] = VOICING_TEMPLATES + ((0, 4, 7),)
     elif register == "high_airy":
-        lo_bound = max(55, root_midi + 19, 50 - min_semi)
-        hi_bound = min(81, root_midi + 39)
+        lo_bound = max(55, tonal_root_midi + 19, 50 - min_semi)
+        hi_bound = min(81, tonal_root_midi + 39)
         templates = VOICING_TEMPLATES
     else:  # mid_open
-        lo_bound = max(48, root_midi + 12, 45 - min_semi)
-        hi_bound = min(76, root_midi + 35)
+        lo_bound = max(48, tonal_root_midi + 12, 45 - min_semi)
+        hi_bound = min(76, tonal_root_midi + 35)
         templates = VOICING_TEMPLATES
 
     candidates: set[tuple[int, int, int]] = set()
@@ -433,7 +488,7 @@ def valid_chord_voicings(
         for oct_s in (0, 1, 2, 3):
             notes = tuple(
                 sorted(
-                    scale_note(root_midi, scale, degree + step, octave_shift=oct_s)
+                    scale_note(tonal_root_midi, scale, degree + step, octave_shift=oct_s)
                     for step in tpl
                 )
             )
@@ -457,12 +512,11 @@ def valid_chord_voicings(
             candidates.add((n0, n1, n2))
 
     if not candidates:
-        # Defensive open-5th/octave or triad fallback respecting low-interval limit
         for tpl in ((0, 4, 9), (0, 4, 7), (0, 2, 4)):
             for oct_s in (1, 2):
                 notes = tuple(
                     sorted(
-                        scale_note(root_midi, scale, degree + step, octave_shift=oct_s)
+                        scale_note(tonal_root_midi, scale, degree + step, octave_shift=oct_s)
                         for step in tpl
                     )
                 )
@@ -503,9 +557,9 @@ def choose_chord_durs(
             )
     elif cadence_style == "slow_bloom":
         if n_chords == 2:
-            pool = ((8.0, 8.0), (12.0, 12.0))
+            pool = ((8.0, 8.0), (12.0, 12.0), (16.0, 16.0))
         elif n_chords == 3:
-            pool = ((8.0, 8.0, 8.0), (8.0, 8.0, 12.0))
+            pool = ((8.0, 8.0, 8.0), (8.0, 8.0, 12.0), (12.0, 12.0, 12.0))
         else:
             pool = ((8.0, 8.0, 8.0, 8.0), (8.0, 8.0, 12.0, 12.0), (12.0, 12.0, 12.0, 12.0))
     else:  # medium_drift
@@ -520,7 +574,7 @@ def choose_chord_durs(
 
 def build_chords(
     rng: random.Random,
-    root_midi: int,
+    tonal_root_midi: int,
     scale_name: str,
     scale: list[int],
     bpm: int,
@@ -533,18 +587,18 @@ def build_chords(
     dur_pat = choose_chord_durs(rng, len(degrees), cadence_style, bpm)
 
     if register == "low_warm":
-        target_center = root_midi + 16
+        target_center = tonal_root_midi + 16
         spread_bonus = 0.24
     elif register == "high_airy":
-        target_center = root_midi + 29
+        target_center = tonal_root_midi + 29
         spread_bonus = 0.26
     else:
-        target_center = root_midi + 23
+        target_center = tonal_root_midi + 23
         spread_bonus = 0.32 if rng.random() < 0.65 else 0.08
 
     voiced_chords: list[tuple[int, int, int]] = []
     for deg in degrees:
-        cands = valid_chord_voicings(root_midi, scale, deg, min_semi, register)
+        cands = valid_chord_voicings(tonal_root_midi, scale, deg, min_semi, register)
         if not voiced_chords:
             scored = sorted(
                 cands,
@@ -593,10 +647,9 @@ def build_chords(
         c_attack = min(2.8, max(0.18, tail_budget * rng.uniform(0.32, 0.40)))
         c_release = min(4.8, max(0.50, tail_budget - c_attack))
 
-    # Strict final ceiling guard
-    while (c_attack + hold_sec + c_release) >= (1.64 * min_chord_sec):
+    while (c_attack + hold_sec + c_release) >= (1.58 * min_chord_sec):
         c_release = max(0.50, c_release - 0.1)
-        if (c_attack + hold_sec + c_release) >= (1.64 * min_chord_sec) and c_attack > 0.02:
+        if (c_attack + hold_sec + c_release) >= (1.58 * min_chord_sec) and c_attack > 0.02:
             c_attack = max(0.02, c_attack - 0.08)
         else:
             break
@@ -606,14 +659,17 @@ def build_chords(
 
 def build_motif(
     rng: random.Random,
-    root_midi: int,
+    tonal_root_midi: int,
     scale_name: str,
     scale: list[int],
     bpm: int,
     style_pref: str,
     chord_voice: str,
-) -> tuple[str, str, str, str, float, str]:
+    mood_name: str,
+    min_motif_oct: int,
+) -> tuple[str, str, str, str, float, str, int]:
     penta = PENTATONIC_MAJOR if scale_name in MAJOR_SCALES else PENTATONIC_MINOR
+    is_dark = mood_name in ("dark", "monolith")
 
     if style_pref == "arp":
         pat_name, slots, dur_opts = rng.choice(ARP_PATTERNS)
@@ -632,23 +688,41 @@ def build_motif(
             durs_list = [step_dur] * len(slots)
         direct_degrees = False
         style = "arp"
+        oct_shift = 2
         voice_pool = tuple(v for v in ARP_MOTIF_VOICES if v != chord_voice) or ARP_MOTIF_VOICES
     else:
-        pat_name, slots, dur_seq_opts, direct_degrees = rng.choice(MOTIF_PATTERNS)
+        # In phrygian, direct_degrees (0, 1, 4) would form a tritone (b2 vs 5th), so filter them out
+        avail_motifs = (
+            tuple(p for p in MOTIF_PATTERNS if not p[3])
+            if scale_name == "phrygian"
+            else MOTIF_PATTERNS
+        )
+        pat_name, slots, dur_seq_opts, direct_degrees = rng.choice(avail_motifs)
         durs_list = list(rng.choice(dur_seq_opts))
         style = "motif"
-        voice_pool = tuple(v for v in SLOW_MOTIF_VOICES if v != chord_voice) or SLOW_MOTIF_VOICES
+
+        # Allow dark baritone/cello motif octave (oct_shift=1) when block motifOcts stay at 0
+        baritone_prob = 0.68 if mood_name == "dark" else (0.45 if mood_name == "monolith" else 0.0)
+        if min_motif_oct == 0 and baritone_prob > 0.0 and rng.random() < baritone_prob:
+            oct_shift = 1
+        else:
+            oct_shift = 2
+
+        base_pool = DARK_MOTIF_VOICES if is_dark else SLOW_MOTIF_VOICES
+        # Keep flute out of baritone oct_shift=1 so notes never touch space_flute's 110 Hz floor
+        voice_pool = tuple(
+            v for v in base_pool if v != chord_voice and not (oct_shift == 1 and v == "flute")
+        ) or ("bell", "marimba", "keys")
 
     voice = rng.choice(voice_pool)
 
-    oct_shift = 2
     notes: list[str] = []
     for slot in slots:
         if slot is None:
             notes.append("Rest()")
         else:
             deg = slot if direct_degrees else penta[slot]
-            note = scale_note(root_midi, scale, deg, octave_shift=oct_shift)
+            note = scale_note(tonal_root_midi, scale, deg, octave_shift=oct_shift)
             notes.append(str(note))
 
     durs_fmt = [fmt(d, 2) if (d * 100) % 10 != 0 else fmt(d, 1) for d in durs_list]
@@ -663,7 +737,7 @@ def build_motif(
         if voice in ("pluck", "marimba"):
             release = max(1.8, min(3.8, avg_step_sec * 1.8))
         else:
-            release = max(2.6, min(5.2, avg_step_sec * 2.1))
+            release = max(2.6, min(5.6, avg_step_sec * 2.1))
 
     return (
         pat_name,
@@ -672,6 +746,7 @@ def build_motif(
         "\\" + voice,
         release,
         style,
+        oct_shift,
     )
 
 
@@ -682,25 +757,37 @@ def format_layer_line(
     level_scale: float,
     include_chords: bool,
     min_semi: int,
-    low_chord_atten: float,
+    chord_register: str,
+    mood_name: str,
 ) -> str:
     """Format one layer call using exact harmonic ratios of root (never microtonally clamped)."""
     min_shift_ratio = 2.0 ** (min_semi / 12.0)
+    is_dark = mood_name in ("dark", "monolith")
+    low_scale = max(0.84, level_scale) * (
+        0.90 if (include_chords and chord_register == "low_warm") else 1.0
+    )
+    mid_scale = max(0.78, level_scale) * (0.84 if include_chords else 1.0)
+    upper_scale = max(0.78, level_scale)
 
     if layer == "void":
-        if root >= 96.0 and (root * 0.5 * min_shift_ratio) >= 35.0 and rng.random() < 0.35:
+        sub_prob = 0.72 if mood_name == "dark" else (0.50 if mood_name == "monolith" else 0.35)
+        sub_floor = 32.0 if is_dark else 35.0
+        if root >= 72.0 and (root * 0.5 * min_shift_ratio) >= sub_floor and rng.random() < sub_prob:
             freq = root * 0.5
         else:
             freq = root
-        warmth = rng.uniform(0.24, 0.58)
-        level = rng.uniform(0.16, 0.26) * level_scale * low_chord_atten
+        warmth = rng.uniform(0.08, 0.34) if is_dark else rng.uniform(0.24, 0.58)
+        level = rng.uniform(0.18, 0.28) * low_scale
         return f"~void.value(freq: {fmt(freq)}, warmth: {fmt(warmth)}, level: {fmt(level)});"
 
     if layer == "abyss":
-        freq = root
-        metal = rng.uniform(0.20, 0.56)
-        depth = rng.uniform(0.28, 0.68)
-        level = rng.uniform(0.15, 0.24) * level_scale * low_chord_atten
+        if is_dark and root >= 76.0 and (root * 0.5 * min_shift_ratio) >= 33.0 and rng.random() < 0.45:
+            freq = root * 0.5
+        else:
+            freq = root
+        metal = rng.uniform(0.42, 0.86) if is_dark else rng.uniform(0.20, 0.56)
+        depth = rng.uniform(0.52, 0.92) if is_dark else rng.uniform(0.28, 0.68)
+        level = rng.uniform(0.18, 0.28) * low_scale
         return (
             f"~abyss.value(freq: {fmt(freq)}, metal: {fmt(metal)}, "
             f"depth: {fmt(depth)}, level: {fmt(level)});"
@@ -708,48 +795,57 @@ def format_layer_line(
 
     if layer == "pulse":
         freq = root
-        rate = rng.uniform(0.05, 0.15)
-        depth = rng.uniform(0.26, 0.56)
-        level = rng.uniform(0.14, 0.23) * level_scale * low_chord_atten
+        rate = rng.uniform(0.03, 0.10) if is_dark else rng.uniform(0.05, 0.15)
+        depth = rng.uniform(0.32, 0.66) if is_dark else rng.uniform(0.26, 0.56)
+        level = rng.uniform(0.17, 0.26) * low_scale
         return (
             f"~pulse.value(freq: {fmt(freq)}, rate: {fmt(rate)}, "
             f"depth: {fmt(depth)}, level: {fmt(level)});"
         )
 
     if layer == "nebula":
-        freq = root * 2.0
-        drift = rng.uniform(0.24, 0.62)
-        brightness = rng.uniform(0.30, 0.68)
-        mid_atten = (0.80 if include_chords else 1.0) * low_chord_atten
-        level = rng.uniform(0.15, 0.24) * level_scale * mid_atten
+        if is_dark and root >= 68.0 and (root * min_shift_ratio) >= 48.0 and rng.random() < 0.55:
+            freq = root
+        else:
+            freq = root * 2.0
+        drift = rng.uniform(0.26, 0.68) if is_dark else rng.uniform(0.24, 0.62)
+        brightness = rng.uniform(0.08, 0.32) if is_dark else rng.uniform(0.30, 0.68)
+        level = rng.uniform(0.16, 0.25) * mid_scale
         return (
             f"~nebula.value(freq: {fmt(freq)}, drift: {fmt(drift)}, "
             f"brightness: {fmt(brightness)}, level: {fmt(level)});"
         )
 
     if layer == "choir":
-        freq = root * 2.0
-        vowel = rng.uniform(0.26, 0.80)
-        drift = rng.uniform(0.22, 0.58)
-        mid_atten = (0.78 if include_chords else 1.0) * low_chord_atten
-        level = rng.uniform(0.11, 0.18) * level_scale * mid_atten
+        if is_dark and root >= 82.0 and (root * min_shift_ratio) >= 58.0 and rng.random() < 0.50:
+            freq = root
+        elif (root * 2.0 * min_shift_ratio) < 58.0:
+            freq = root * 4.0
+        else:
+            freq = root * 2.0
+        vowel = rng.uniform(0.06, 0.34) if is_dark else rng.uniform(0.26, 0.80)
+        drift = rng.uniform(0.24, 0.62) if is_dark else rng.uniform(0.22, 0.58)
+        level = rng.uniform(0.16, 0.25) * mid_scale
         return (
             f"~choir.value(freq: {fmt(freq)}, vowel: {fmt(vowel)}, "
             f"drift: {fmt(drift)}, level: {fmt(level)});"
         )
 
     if layer == "solarWind":
-        tone = rng.uniform(0.32, 0.78)
-        gust = rng.uniform(0.18, 0.54)
-        level = rng.uniform(0.09, 0.16) * level_scale
+        tone = rng.uniform(0.08, 0.32) if is_dark else rng.uniform(0.32, 0.78)
+        gust = rng.uniform(0.14, 0.48) if is_dark else rng.uniform(0.18, 0.54)
+        level = rng.uniform(0.10, 0.17) * upper_scale
         return f"~solarWind.value(tone: {fmt(tone)}, gust: {fmt(gust)}, level: {fmt(level)});"
 
     if layer == "comet":
-        mults = (2.0, 4.0) if root >= 80.0 else (4.0,)
+        if is_dark and (root * 2.0 * min_shift_ratio) >= 58.0:
+            mults: tuple[float, ...] = (2.0,)
+        else:
+            mults = (2.0, 4.0) if (root * 2.0 * min_shift_ratio) >= 60.0 else (4.0,)
         freq = root * rng.choice(mults)
-        speed = rng.uniform(0.06, 0.30)
-        tail = rng.uniform(0.42, 0.86)
-        level = rng.uniform(0.09, 0.16) * level_scale
+        speed = rng.uniform(0.04, 0.18) if is_dark else rng.uniform(0.06, 0.30)
+        tail = rng.uniform(0.55, 0.92) if is_dark else rng.uniform(0.42, 0.86)
+        level = rng.uniform(0.10, 0.17) * upper_scale
         return (
             f"~comet.value(freq: {fmt(freq)}, speed: {fmt(speed)}, "
             f"tail: {fmt(tail)}, level: {fmt(level)});"
@@ -759,25 +855,36 @@ def format_layer_line(
         mults = (4.0, 8.0) if root <= 83.0 else (4.0,)
         freq = root * rng.choice(mults)
         density = rng.uniform(0.26, 0.64)
-        level = rng.uniform(0.10, 0.18) * level_scale
+        level = rng.uniform(0.11, 0.18) * upper_scale
         return f"~shimmer.value(freq: {fmt(freq)}, density: {fmt(density)}, level: {fmt(level)});"
 
     if layer == "ice":
-        mults = (4.0, 8.0) if root <= 88.0 else (4.0,)
+        if is_dark and (root * 4.0 * min_shift_ratio) >= 115.0:
+            mults = (4.0,)
+        elif (root * 4.0 * min_shift_ratio) < 115.0:
+            mults = (8.0,)
+        else:
+            mults = (4.0, 8.0) if root <= 88.0 else (4.0,)
         freq = root * rng.choice(mults)
-        frost = rng.uniform(0.22, 0.60)
+        frost = rng.uniform(0.08, 0.28) if is_dark else rng.uniform(0.22, 0.60)
         drift = rng.uniform(0.20, 0.56)
-        level = rng.uniform(0.09, 0.16) * level_scale
+        level = rng.uniform(0.10, 0.17) * upper_scale
         return (
             f"~ice.value(freq: {fmt(freq)}, frost: {fmt(frost)}, "
             f"drift: {fmt(drift)}, level: {fmt(level)});"
         )
 
-    mults = (4.0, 8.0) if root <= 92.0 else (4.0,)
+    # pulsar
+    if is_dark and (root * 4.0 * min_shift_ratio) >= 115.0:
+        mults = (4.0,)
+    elif (root * 4.0 * min_shift_ratio) < 115.0:
+        mults = (8.0,)
+    else:
+        mults = (4.0, 8.0) if root <= 92.0 else (4.0,)
     freq = root * rng.choice(mults)
-    rate = rng.uniform(0.16, 0.58)
-    decay = rng.uniform(0.34, 0.82)
-    level = rng.uniform(0.10, 0.18) * level_scale
+    rate = rng.uniform(0.07, 0.26) if is_dark else rng.uniform(0.16, 0.58)
+    decay = rng.uniform(0.55, 0.92) if is_dark else rng.uniform(0.34, 0.82)
+    level = rng.uniform(0.11, 0.18) * upper_scale
     return (
         f"~pulsar.value(freq: {fmt(freq)}, rate: {fmt(rate)}, "
         f"decay: {fmt(decay)}, level: {fmt(level)});"
@@ -788,23 +895,60 @@ def generate_patch(seed: str, mood: str | None = None) -> str:
     rng = random.Random(str(seed))
 
     mood_name = pick_mood(rng, mood)
-
-    # Musical root MIDI (C2=36 .. A2=45, ~65.4-110.0 Hz)
-    root_midi = rng.randint(36, 45)
-    root = midi_to_hz(root_midi)
-    root_name = NOTE_NAMES[root_midi % 12]
     scale_name = pick_scale(rng, mood_name)
     scale = SCALES[scale_name]
+    is_dark = mood_name in ("dark", "monolith")
 
-    # Couple BPM, reverb, chord register/cadence/voice, motif style & arcs to mood archetype
-    if mood_name == "orbital":
+    # Couple BPM, root register, reverb, movement density, voices & arcs to mood archetype
+    if mood_name == "dark":
+        root_midi = rng.randint(31, 41)  # G1=49.0 Hz .. F2=87.3 Hz
+        bpm = rng.randint(38, 58)
+        size = rng.uniform(0.88, 0.97)
+        damp = rng.uniform(0.46, 0.74)
+        mix = rng.uniform(0.68, 0.84)
+        width = rng.uniform(0.88, 1.16)
+        roll = rng.random()
+        # 36% pure subterranean dronescape, 32% slow dark chords, 16% lonely motif, 16% both
+        include_chords = 0.36 <= roll < 0.84
+        include_motif = roll >= 0.68
+        style_pref = "motif"
+        arc_pool: tuple[str, ...] = (
+            ("obsidian_stillness", "dark_undertow", "creeping_halfstep", "phrygian_shadow")
+            if scale_name == "phrygian"
+            else ("obsidian_stillness", "dark_undertow", "creeping_halfstep")
+        )
+        energy_pool = ("abyssal_tide", "shadow_drift", "deep_emergence")
+        follow_bass_prob = 0.65
+        chord_voice_pool: tuple[str, ...] = ("brass", "swell", "organ")
+        chord_reg_pool: tuple[str, ...] = ("low_warm", "low_warm", "mid_open")
+        cadence_pool: tuple[str, ...] = ("slow_bloom", "slow_bloom", "medium_drift")
+    elif mood_name == "monolith":
+        root_midi = rng.randint(32, 43)  # G#1=51.9 Hz .. G2=98.0 Hz
+        bpm = rng.randint(44, 62)
+        size = rng.uniform(0.88, 0.96)
+        damp = rng.uniform(0.34, 0.62)
+        mix = rng.uniform(0.68, 0.82)
+        width = rng.uniform(0.94, 1.22)
+        roll = rng.random()
+        # 34% pure monumental drone, 36% slow chords, 16% sparse motif, 14% both
+        include_chords = 0.34 <= roll < 0.84
+        include_motif = roll >= 0.70
+        style_pref = "motif"
+        arc_pool = ("obsidian_stillness", "dark_undertow", "steady_horizon", "drop_fourth")
+        energy_pool = ("abyssal_tide", "deep_emergence", "tidal_swell")
+        follow_bass_prob = 0.64
+        chord_voice_pool = ("brass", "swell", "organ", "keys")
+        chord_reg_pool = ("low_warm", "low_warm", "mid_open")
+        cadence_pool = ("slow_bloom", "medium_drift")
+    elif mood_name == "orbital":
+        root_midi = rng.randint(36, 45)
         bpm = rng.randint(66, 94)
         size = rng.uniform(0.76, 0.87)
-        damp = rng.uniform(0.26, 0.42)
+        damp = rng.uniform(0.26, 0.46)
         mix = rng.uniform(0.50, 0.65)
         width = rng.uniform(0.94, 1.18)
         roll = rng.random()
-        include_chords = roll < 0.78
+        include_chords = roll < 0.72
         include_motif = True
         style_pref = "arp"
         arc_pool = ("drop_fourth", "fifth_descent", "subdominant_wave", "octave_depth")
@@ -814,14 +958,15 @@ def generate_patch(seed: str, mood: str | None = None) -> str:
         chord_reg_pool = ("mid_open", "mid_open", "low_warm", "high_airy")
         cadence_pool = ("short_flow", "short_flow", "medium_drift")
     elif mood_name == "cathedral":
-        bpm = rng.randint(58, 76)
-        size = rng.uniform(0.85, 0.93)
-        damp = rng.uniform(0.18, 0.32)
+        root_midi = rng.randint(36, 45)
+        bpm = rng.randint(56, 76)
+        size = rng.uniform(0.85, 0.94)
+        damp = rng.uniform(0.18, 0.36)
         mix = rng.uniform(0.64, 0.76)
         width = rng.uniform(1.00, 1.26)
         roll = rng.random()
-        include_chords = True
-        include_motif = roll < 0.78
+        include_chords = roll < 0.92
+        include_motif = roll < 0.66 or roll >= 0.92
         style_pref = "motif"
         arc_pool = ("drop_fourth", "fifth_descent", "subdominant_wave", "stepwise_drift")
         energy_pool = ("cathedral_breath", "bloom_valley", "tidal_swell")
@@ -830,14 +975,15 @@ def generate_patch(seed: str, mood: str | None = None) -> str:
         chord_reg_pool = ("mid_open", "low_warm", "high_airy")
         cadence_pool = ("medium_drift", "slow_bloom", "short_flow")
     elif mood_name == "starlight":
+        root_midi = rng.randint(36, 45)
         bpm = rng.randint(60, 84)
         size = rng.uniform(0.84, 0.93)
         damp = rng.uniform(0.16, 0.30)
         mix = rng.uniform(0.62, 0.75)
         width = rng.uniform(1.02, 1.28)
         roll = rng.random()
-        include_chords = roll < 0.86
-        include_motif = roll < 0.72 or roll >= 0.86
+        include_chords = roll < 0.82
+        include_motif = roll < 0.64 or roll >= 0.82
         style_pref = "arp" if rng.random() < 0.32 else "motif"
         arc_pool = ("octave_depth", "drop_fourth", "steady_horizon", "stepwise_drift")
         energy_pool = ("bloom_valley", "horizon_tide", "tidal_swell")
@@ -845,31 +991,17 @@ def generate_patch(seed: str, mood: str | None = None) -> str:
         chord_voice_pool = ("glass", "keys", "swell", "organ", "brass")
         chord_reg_pool = ("high_airy", "high_airy", "mid_open")
         cadence_pool = ("short_flow", "medium_drift", "slow_bloom")
-    elif mood_name == "monolith":
-        bpm = rng.randint(52, 66)
-        size = rng.uniform(0.88, 0.95)
-        damp = rng.uniform(0.25, 0.42)
-        mix = rng.uniform(0.68, 0.80)
-        width = rng.uniform(0.96, 1.22)
-        roll = rng.random()
-        include_chords = 0.32 <= roll < 0.78
-        include_motif = roll >= 0.78
-        style_pref = "motif"
-        arc_pool = ("steady_horizon", "drop_fourth", "fifth_descent")
-        energy_pool = ("deep_emergence", "tidal_swell", "cathedral_breath")
-        follow_bass_prob = 0.62
-        chord_voice_pool = ("brass", "swell", "organ", "keys", "glass")
-        chord_reg_pool = ("low_warm", "low_warm", "mid_open")
-        cadence_pool = ("slow_bloom", "medium_drift", "short_flow")
     else:  # drift
-        bpm = rng.randint(54, 70)
+        root_midi = rng.randint(35, 45)
+        bpm = rng.randint(50, 70)
         size = rng.uniform(0.86, 0.94)
-        damp = rng.uniform(0.20, 0.36)
+        damp = rng.uniform(0.20, 0.44)
         mix = rng.uniform(0.66, 0.78)
         width = rng.uniform(0.98, 1.24)
         roll = rng.random()
-        include_chords = roll < 0.88
-        include_motif = roll < 0.68 or roll >= 0.88
+        # 12% pure drone, 28% chords only, 14% motif only, 46% chords + motif
+        include_chords = 0.12 <= roll < 0.86
+        include_motif = roll >= 0.40
         style_pref = "motif"
         arc_pool = ("steady_horizon", "octave_depth", "drop_fourth", "stepwise_drift")
         energy_pool = ("tidal_swell", "deep_emergence", "horizon_tide")
@@ -878,6 +1010,11 @@ def generate_patch(seed: str, mood: str | None = None) -> str:
         chord_reg_pool = ("low_warm", "mid_open", "high_airy")
         cadence_pool = ("short_flow", "medium_drift", "slow_bloom")
 
+    root = midi_to_hz(root_midi)
+    root_name = NOTE_NAMES[root_midi % 12]
+    # Keep chord/motif register anchors in playable octave 2+ even when sub-bass root_midi is G1..A#1
+    tonal_root_midi = root_midi + 12 if root_midi < 35 else root_midi
+
     chord_voice = rng.choice(chord_voice_pool)
     chord_register = rng.choice(chord_reg_pool)
     cadence_style = rng.choice(cadence_pool)
@@ -885,6 +1022,7 @@ def generate_patch(seed: str, mood: str | None = None) -> str:
     arc_name = rng.choice(arc_pool)
     semis, motif_octs = BLOCK_ARCS[arc_name]
     min_semi = min(semis)
+    min_motif_oct = min(motif_octs)
 
     energy_name = rng.choice(energy_pool)
     energy_vals, arc_glide = ARC_SHAPES[energy_name]
@@ -893,27 +1031,30 @@ def generate_patch(seed: str, mood: str | None = None) -> str:
     # Always shift drone layers when blocks transpose semitones so drones & chords never clash across keys
     shift_layers = "true" if any(s != 0 for s in semis) else "false"
 
-    chosen, companion_layers = pick_balanced_layers(rng, mood_name)
+    chosen, companion_layers = pick_balanced_layers(rng, mood_name, scale_name)
 
-    active_weight = len(chosen) + (0.85 if include_chords else 0.0) + (0.45 if include_motif else 0.0)
-    level_scale = min(1.0, 3.6 / max(2.0, active_weight))
-    low_chord_atten = 0.86 if (include_chords and chord_register == "low_warm") else 1.0
+    active_weight = len(chosen) + (0.80 if include_chords else 0.0) + (0.40 if include_motif else 0.0)
+    level_scale = min(1.0, 3.8 / max(2.0, active_weight))
 
     layer_lines = [
-        format_layer_line(rng, layer, root, level_scale, include_chords, min_semi, low_chord_atten)
+        format_layer_line(
+            rng, layer, root, level_scale, include_chords, min_semi, chord_register, mood_name
+        )
         for layer in chosen
     ]
     for comp in companion_layers:
         layer_lines.append(
             "// "
-            + format_layer_line(rng, comp, root, level_scale, include_chords, min_semi, low_chord_atten)
+            + format_layer_line(
+                rng, comp, root, level_scale, include_chords, min_semi, chord_register, mood_name
+            )
         )
 
     prog_name, prog_str, cdurs_str, chord_cycle_beats, c_attack, c_release = build_chords(
-        rng, root_midi, scale_name, scale, bpm, min_semi, chord_register, cadence_style, chord_voice
+        rng, tonal_root_midi, scale_name, scale, bpm, min_semi, chord_register, cadence_style, chord_voice
     )
-    c_level = rng.uniform(0.065, 0.095)
-    c_tone = rng.uniform(0.36, 0.66)
+    c_level = rng.uniform(0.065, 0.092) * max(0.86, level_scale)
+    c_tone = rng.uniform(0.16, 0.42) if is_dark else rng.uniform(0.36, 0.66)
     follow_bass = "true" if rng.random() < follow_bass_prob else "false"
     chords_block = [
         "~chords.value(",
@@ -927,11 +1068,26 @@ def generate_patch(seed: str, mood: str | None = None) -> str:
         ");",
     ]
 
-    pat_name, notes_str, mdurs_str, motif_voice, m_release, m_style = build_motif(
-        rng, root_midi, scale_name, scale, bpm, style_pref, chord_voice
+    pat_name, notes_str, mdurs_str, motif_voice, m_release, m_style, motif_oct_shift = build_motif(
+        rng,
+        tonal_root_midi,
+        scale_name,
+        scale,
+        bpm,
+        style_pref,
+        chord_voice,
+        mood_name,
+        min_motif_oct,
     )
-    m_tone = rng.uniform(0.34, 0.68)
-    m_level = rng.uniform(0.09, 0.135) if m_style == "arp" else rng.uniform(0.11, 0.16)
+    m_tone = rng.uniform(0.14, 0.40) if is_dark else rng.uniform(0.34, 0.68)
+    raw_v = motif_voice.lstrip("\\")
+    if raw_v in ("swell", "glass", "brass", "organ"):
+        m_level = rng.uniform(0.085, 0.120)
+    elif raw_v in ("pluck", "keys"):
+        m_level = rng.uniform(0.095, 0.135) if m_style == "arp" else rng.uniform(0.105, 0.145)
+    else:  # bell, marimba, flute
+        m_level = rng.uniform(0.105, 0.145) if m_style == "arp" else rng.uniform(0.120, 0.165)
+    m_level *= max(0.88, level_scale)
     m_pan = rng.uniform(0.38, 0.74)
     follow_chords = "true" if rng.random() < 0.85 else "false"
     motif_block = [
@@ -962,7 +1118,8 @@ def generate_patch(seed: str, mood: str | None = None) -> str:
         seq_lines.extend("// " + line for line in chords_block)
 
     if include_motif:
-        detail_parts.append(f"pattern: {pat_name} ({motif_voice})")
+        oct_tag = ", baritone" if motif_oct_shift == 1 else ""
+        detail_parts.append(f"pattern: {pat_name} ({motif_voice}{oct_tag})")
         seq_lines.extend(motif_block)
     else:
         detail_parts.append(f"pattern: off ({pat_name} ready below)")
@@ -984,7 +1141,7 @@ def generate_patch(seed: str, mood: str | None = None) -> str:
     octs_str = "[" + ", ".join(str(x) for x in motif_octs) + "]"
 
     scale_ref = " ".join(
-        f"{scale_note(root_midi, scale, deg, octave_shift=2)}({NOTE_NAMES[scale_note(root_midi, scale, deg, octave_shift=2) % 12]})"
+        f"{scale_note(tonal_root_midi, scale, deg, octave_shift=motif_oct_shift)}({NOTE_NAMES[scale_note(tonal_root_midi, scale, deg, octave_shift=motif_oct_shift) % 12]})"
         for deg in range(len(scale))
     )
 

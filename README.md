@@ -1,6 +1,17 @@
-# Audio-as-Code on Termux — Ambient Space Workflow
+# Audio-as-Code — Ambient Space Workflow (Linux & Termux)
 
-A low-friction, hot-reloading setup for **amelodic ambient space music** powered by SuperCollider 3.14 + JACK2 (OpenSL ES).
+A low-friction, hot-reloading setup for **amelodic ambient space music** powered by SuperCollider 3.14 over PipeWire-JACK / JACK2 (ALSA on Linux, OpenSL ES on Termux).
+
+## First-Time Setup
+
+```bash
+cd ~/audio-as-code
+
+./install.sh          # Detect Linux/Termux, install deps, init workspace & verify
+./install.sh --check  # Verify existing installation without modifying anything
+```
+
+On Termux, if `./install.sh` reports `bad interpreter`, run `bash install.sh` (or enable `termux-exec`).
 
 ## The 3-Command Workflow
 
@@ -9,7 +20,7 @@ cd ~/audio-as-code
 
 ./edit.sh                         # Open patch.scd with live audio — save to crossfade
 ./play.sh presets/deep_void.scd   # Just listen (or hot-reload on save; Ctrl+C to stop)
-./random.sh                       # Live seed surfer (Enter=next, p=prev, m=mood, s=save, e=edit)
+./random.sh                       # Live seed surfer (Enter=next, p=prev, m=mood, c=chords, a=arp/motif, s=save, e=edit)
 ./random.sh --mood dark           # Surf a specific mood (drift|cathedral|orbital|starlight|monolith|dark)
 ./random.sh 4242                  # Replay/surf starting from a specific seed
 ./random.sh 4242 --save           # Save a favorite seed -> presets/seed_4242.scd
@@ -79,10 +90,13 @@ If you ever want to write raw SuperCollider code from scratch:
 ./start-audio.sh                               # Interactive sclang REPL
 ```
 
-Override JACK sample rate / buffer period with env vars if needed:
+Override audio backend, sample rate, or buffer period with env vars (or a local `.env` file) if needed:
 
 ```bash
 JACK_RATE=48000 JACK_PERIOD=512 ./edit.sh
+AUDIO_BACKEND=pipewire ./random.sh           # Linux: force PipeWire JACK bridge (pw-jack)
+JACK_DRIVER=alsa JACK_DEVICE=hw:0 ./play.sh  # Linux: select ALSA hardware device
+JACK_DRIVER=dummy ./render.sh 60 my_drift    # Headless offline render anywhere
 ```
 
 ## License

@@ -582,8 +582,13 @@ def build_chords(
     register: str,
     cadence_style: str,
     chord_voice: str,
+    prog_index: int | None = None,
 ) -> tuple[str, str, str, int, float, float]:
-    prog_name, degrees = rng.choice(PROGRESSIONS_BY_SCALE[scale_name])
+    progs = PROGRESSIONS_BY_SCALE[scale_name]
+    if prog_index is None:
+        prog_name, degrees = rng.choice(progs)
+    else:
+        prog_name, degrees = progs[prog_index % len(progs)]
     dur_pat = choose_chord_durs(rng, len(degrees), cadence_style, bpm)
 
     if register == "low_warm":
@@ -667,12 +672,16 @@ def build_motif(
     chord_voice: str,
     mood_name: str,
     min_motif_oct: int,
+    pat_index: int | None = None,
 ) -> tuple[str, str, str, str, float, str, int]:
     penta = PENTATONIC_MAJOR if scale_name in MAJOR_SCALES else PENTATONIC_MINOR
     is_dark = mood_name in ("dark", "monolith")
 
     if style_pref == "arp":
-        pat_name, slots, dur_opts = rng.choice(ARP_PATTERNS)
+        if pat_index is None:
+            pat_name, slots, dur_opts = rng.choice(ARP_PATTERNS)
+        else:
+            pat_name, slots, dur_opts = ARP_PATTERNS[pat_index % len(ARP_PATTERNS)]
         choice = rng.choice(dur_opts)
         if isinstance(choice, tuple):
             durs_list = list(choice)
@@ -697,7 +706,12 @@ def build_motif(
             if scale_name == "phrygian"
             else MOTIF_PATTERNS
         )
-        pat_name, slots, dur_seq_opts, direct_degrees = rng.choice(avail_motifs)
+        if pat_index is None:
+            pat_name, slots, dur_seq_opts, direct_degrees = rng.choice(avail_motifs)
+        else:
+            pat_name, slots, dur_seq_opts, direct_degrees = avail_motifs[
+                pat_index % len(avail_motifs)
+            ]
         durs_list = list(rng.choice(dur_seq_opts))
         style = "motif"
 
@@ -891,7 +905,12 @@ def format_layer_line(
     )
 
 
-def generate_patch(seed: str, mood: str | None = None) -> str:
+def generate_patch(
+    seed: str,
+    mood: str | None = None,
+    chord_variant: int = 0,
+    motif_variant: int = 0,
+) -> str:
     rng = random.Random(str(seed))
 
     mood_name = pick_mood(rng, mood)
@@ -1101,6 +1120,102 @@ def generate_patch(seed: str, mood: str | None = None) -> str:
         ");",
     ]
 
+    # Independent deterministic cycling of chords ([c]) and motif/arp ([a])
+    # without altering the seed's key, tempo, mood, reverb, blocks, arc, or texture layers.
+    base_prog_names = [p[0] for p in PROGRESSIONS_BY_SCALE[scale_name]]
+    base_prog_idx = base_prog_names.index(prog_name)
+    avail_motif_names = [
+        p[0] for p in (tuple(p for p in MOTIF_PATTERNS if not p[3]) if scale_name == "phrygian" else MOTIF_PATTERNS)
+    ]
+    arp_names_list = [p[0] for p in ARP_PATTERNS]
+    base_pat_idx = (
+        arp_names_list.index(pat_name)
+        if pat_name in arp_names_list
+        else avail_motif_names.index(pat_name)
+    )
+
+    if chord_variant > 0:
+        c_rng = random.Random(f"{seed}:chords:{chord_variant}")
+        include_chords = True
+        cur_m_voice = motif_voice.lstrip("\\")
+        c_voice_pool = tuple(
+            v for v in chord_voice_pool if not (include_motif and v == cur_m_voice)
+        ) or chord_voice_pool
+        chord_voice = c_rng.choice(c_voice_pool)
+        chord_register = c_rng.choice(chord_reg_pool)
+        cadence_style = c_rng.choice(cadence_pool)
+        prog_idx = (base_prog_idx + chord_variant) % len(base_prog_names)
+        prog_name, prog_str, cdurs_str, chord_cycle_beats, c_attack, c_release = build_chords(
+            c_rng,
+            tonal_root_midi,
+            scale_name,
+            scale,
+            bpm,
+            min_semi,
+            chord_register,
+            cadence_style,
+            chord_voice,
+            prog_index=prog_idx,
+        )
+        c_level = c_rng.uniform(0.065, 0.092) * max(0.86, level_scale)
+        c_tone = c_rng.uniform(0.16, 0.42) if is_dark else c_rng.uniform(0.36, 0.66)
+        follow_bass = "true" if c_rng.random() < follow_bass_prob else "false"
+        chords_block = [
+            "~chords.value(",
+            f"    progression: {prog_str},",
+            f"    durs: {cdurs_str},",
+            (
+                f"    level: {fmt(c_level)}, tone: {fmt(c_tone)}, "
+                f"attack: {fmt(c_attack, 2 if c_attack < 0.1 else 1)}, "
+                f"release: {fmt(c_release, 1)}, followBass: {follow_bass}, voice: \\{chord_voice}"
+            ),
+            ");",
+        ]
+
+    if motif_variant > 0:
+        m_rng = random.Random(f"{seed}:motif:{motif_variant}")
+        include_motif = True
+        if mood_name == "orbital":
+            m_style_pref = "arp" if m_rng.random() < 0.80 else "motif"
+        elif mood_name in ("dark", "monolith"):
+            m_style_pref = "motif" if m_rng.random() < 0.75 else "arp"
+        else:
+            m_style_pref = "motif" if m_rng.random() < 0.55 else "arp"
+        pat_idx = base_pat_idx + motif_variant
+        pat_name, notes_str, mdurs_str, motif_voice, m_release, m_style, motif_oct_shift = build_motif(
+            m_rng,
+            tonal_root_midi,
+            scale_name,
+            scale,
+            bpm,
+            m_style_pref,
+            chord_voice,
+            mood_name,
+            min_motif_oct,
+            pat_index=pat_idx,
+        )
+        m_tone = m_rng.uniform(0.14, 0.40) if is_dark else m_rng.uniform(0.34, 0.68)
+        raw_v = motif_voice.lstrip("\\")
+        if raw_v in ("swell", "glass", "brass", "organ"):
+            m_level = m_rng.uniform(0.085, 0.120)
+        elif raw_v in ("pluck", "keys"):
+            m_level = m_rng.uniform(0.095, 0.135) if m_style == "arp" else m_rng.uniform(0.105, 0.145)
+        else:  # bell, marimba, flute
+            m_level = m_rng.uniform(0.105, 0.145) if m_style == "arp" else m_rng.uniform(0.120, 0.165)
+        m_level *= max(0.88, level_scale)
+        m_pan = m_rng.uniform(0.38, 0.74)
+        follow_chords = "true" if m_rng.random() < 0.85 else "false"
+        motif_block = [
+            "~motif.value(",
+            f"    notes: {notes_str},",
+            f"    durs: {mdurs_str},",
+            (
+                f"    voice: {motif_voice}, release: {fmt(m_release, 1)}, level: {fmt(m_level)}, "
+                f"tone: {fmt(m_tone)}, panSpread: {fmt(m_pan)}, followChords: {follow_chords}"
+            ),
+            ");",
+        ]
+
     seq_lines: list[str] = []
     meta_parts = [
         f"seed: {seed}",
@@ -1145,12 +1260,18 @@ def generate_patch(seed: str, mood: str | None = None) -> str:
         for deg in range(len(scale))
     )
 
+    var_flags = ""
+    if chord_variant > 0:
+        var_flags += f" --chord-variant {chord_variant}"
+    if motif_variant > 0:
+        var_flags += f" --motif-variant {motif_variant}"
+
     header = [
         "// Random Space Preset — " + " | ".join(meta_parts),
         f"// Mood: {MOOD_DESCRIPTIONS[mood_name]}",
         "// Structure — " + " | ".join(detail_parts),
         f"// Scale MIDI ({root_name} {scale_name}): {scale_ref} | root: {fmt(root)} Hz",
-        f"// Replay: ./random.sh {seed}   | Save: ./random.sh {seed} --save   | Edit: ./random.sh {seed} --edit",
+        f"// Replay: ./random.sh {seed}{var_flags}   | Save: ./random.sh {seed}{var_flags} --save   | Edit: ./random.sh {seed}{var_flags} --edit",
         "",
         (
             f"~space.value("
@@ -1187,6 +1308,18 @@ def main() -> int:
         choices=("auto",) + MOOD_NAMES,
         help="Optional cosmic mood archetype (default: auto from seed).",
     )
+    parser.add_argument(
+        "--chord-variant",
+        type=int,
+        default=0,
+        help="Optional chord progression/voice variant index (0 = seed default).",
+    )
+    parser.add_argument(
+        "--motif-variant",
+        type=int,
+        default=0,
+        help="Optional motif/arp pattern/voice variant index (0 = seed default).",
+    )
     args = parser.parse_args()
 
     seed = (
@@ -1194,7 +1327,14 @@ def main() -> int:
         if args.seed is not None
         else str(secrets.randbelow(900000) + 100000)
     )
-    sys.stdout.write(generate_patch(seed, mood=args.mood))
+    sys.stdout.write(
+        generate_patch(
+            seed,
+            mood=args.mood,
+            chord_variant=max(0, args.chord_variant),
+            motif_variant=max(0, args.motif_variant),
+        )
+    )
     return 0
 
 

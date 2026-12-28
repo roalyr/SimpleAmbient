@@ -1,4 +1,4 @@
-#!/data/data/com.termux/files/usr/bin/bash
+#!/usr/bin/env bash
 set -euo pipefail
 
 # Generate, surf live with zero-reboot 2.5s crossfades, save, or edit space presets.
@@ -11,10 +11,14 @@ set -euo pipefail
 #   ./random.sh 4242 --print                 # Print generated preset to stdout & exit
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-TMP_BASE="${TMPDIR:-/data/data/com.termux/files/usr/tmp}"
+# shellcheck disable=SC1091
+source "$SCRIPT_DIR/space/lib_audio.sh"
+TMP_BASE="$(audio_tmp_dir)"
 
 SEED=""
 MOOD="auto"
+CHORD_VAR=0
+MOTIF_VAR=0
 MODE="play"
 DEST=""
 
@@ -41,6 +45,22 @@ while [[ $# -gt 0 ]]; do
                 exit 1
             fi
             MOOD="$2"
+            shift 2
+            ;;
+        --chord-variant)
+            if [[ $# -lt 2 ]]; then
+                echo "ERROR: --chord-variant requires a non-negative integer" >&2
+                exit 1
+            fi
+            CHORD_VAR="$2"
+            shift 2
+            ;;
+        --motif-variant)
+            if [[ $# -lt 2 ]]; then
+                echo "ERROR: --motif-variant requires a non-negative integer" >&2
+                exit 1
+            fi
+            MOTIF_VAR="$2"
             shift 2
             ;;
         --save)
@@ -97,14 +117,16 @@ if [[ -z "$SEED" ]]; then
 fi
 
 if [[ "$MODE" == "print" ]]; then
-    python3 "$SCRIPT_DIR/space/generate_random.py" --seed "$SEED" --mood "$MOOD"
+    python3 "$SCRIPT_DIR/space/generate_random.py" --seed "$SEED" --mood "$MOOD" \
+        --chord-variant "$CHORD_VAR" --motif-variant "$MOTIF_VAR"
     exit 0
 fi
 
 if [[ "$MODE" == "save" ]]; then
     SAVE_DEST="${DEST:-$SCRIPT_DIR/presets/seed_${SEED}.scd}"
     mkdir -p "$(dirname "$SAVE_DEST")"
-    python3 "$SCRIPT_DIR/space/generate_random.py" --seed "$SEED" --mood "$MOOD" >"$SAVE_DEST"
+    python3 "$SCRIPT_DIR/space/generate_random.py" --seed "$SEED" --mood "$MOOD" \
+        --chord-variant "$CHORD_VAR" --motif-variant "$MOTIF_VAR" >"$SAVE_DEST"
     echo "Saved seed $SEED -> $SAVE_DEST"
     exit 0
 fi
@@ -112,27 +134,21 @@ fi
 if [[ "$MODE" == "edit" ]]; then
     EDIT_DEST="${DEST:-$SCRIPT_DIR/presets/seed_${SEED}.scd}"
     mkdir -p "$(dirname "$EDIT_DEST")"
-    python3 "$SCRIPT_DIR/space/generate_random.py" --seed "$SEED" --mood "$MOOD" >"$EDIT_DEST"
+    python3 "$SCRIPT_DIR/space/generate_random.py" --seed "$SEED" --mood "$MOOD" \
+        --chord-variant "$CHORD_VAR" --motif-variant "$MOTIF_VAR" >"$EDIT_DEST"
     echo "Saved seed $SEED -> $EDIT_DEST (opening live editor...)"
-    exec "$SCRIPT_DIR/edit.sh" "$EDIT_DEST"
+    exec bash "$SCRIPT_DIR/edit.sh" "$EDIT_DEST"
 fi
 
 # --- Interactive / Live Playback Mode ---
-JACK_RATE="${JACK_RATE:-48000}"
-JACK_PERIOD="${JACK_PERIOD:-960}"
 JACK_LOG="$TMP_BASE/jackd_space.log"
 SURFER_DIR="$TMP_BASE/space_surfer_$$"
 mkdir -p "$SURFER_DIR"
 LIVE_PATCH="$SURFER_DIR/live.scd"
 ENGINE_LOG="$SURFER_DIR/engine.log"
 
-STARTED_JACK=0
-JACK_PID=""
 SC_PID=""
 
-export JACK_NO_AUDIO_RESERVATION=1
-export SC_JACK_DEFAULT_OUTPUTS="system"
-export SC_JACK_DEFAULT_INPUTS=""
 export SPACE_PATCH="$LIVE_PATCH"
 
 cleanup() {
@@ -141,29 +157,28 @@ cleanup() {
         wait "$SC_PID" 2>/dev/null || true
     fi
     pkill -TERM -x scsynth 2>/dev/null || true
-    if [[ "$STARTED_JACK" -eq 1 && -n "$JACK_PID" ]]; then
-        kill "$JACK_PID" 2>/dev/null || true
-        wait "$JACK_PID" 2>/dev/null || true
-    fi
     rm -rf "$SURFER_DIR"
-    if command -v termux-wake-unlock >/dev/null 2>&1; then
-        termux-wake-unlock || true
-    fi
+    audio_cleanup_jack
 }
 trap cleanup INT TERM EXIT
 
-# Generate or retrieve cached session file for (seed, mood) and activate it
+# Generate or retrieve cached session file for (seed, mood, chord_var, motif_var) and activate it
 HIST_SEEDS=("$SEED")
 HIST_MOODS=("$MOOD")
+HIST_CHORDS=("$CHORD_VAR")
+HIST_MOTIFS=("$MOTIF_VAR")
 HIST_IDX=0
 
 activate_entry() {
     local idx="$1"
     local s="${HIST_SEEDS[$idx]}"
     local m="${HIST_MOODS[$idx]}"
-    local cache_file="$SURFER_DIR/seed_${s}_${m}.scd"
+    local cv="${HIST_CHORDS[$idx]}"
+    local mv="${HIST_MOTIFS[$idx]}"
+    local cache_file="$SURFER_DIR/seed_${s}_${m}_c${cv}_a${mv}.scd"
     if [[ ! -f "$cache_file" ]]; then
-        python3 "$SCRIPT_DIR/space/generate_random.py" --seed "$s" --mood "$m" >"$cache_file"
+        python3 "$SCRIPT_DIR/space/generate_random.py" --seed "$s" --mood "$m" \
+            --chord-variant "$cv" --motif-variant "$mv" >"$cache_file"
     fi
     rm -f "$LIVE_PATCH"
     cp "$cache_file" "$LIVE_PATCH"
@@ -173,49 +188,25 @@ print_banner() {
     local total="${#HIST_SEEDS[@]}"
     local num=$((HIST_IDX + 1))
     local s="${HIST_SEEDS[$HIST_IDX]}"
+    local cv="${HIST_CHORDS[$HIST_IDX]}"
+    local mv="${HIST_MOTIFS[$HIST_IDX]}"
     echo ""
-    echo "=== [$num/$total] Seed: $s (mood filter: $MOOD) ==="
+    echo "=== [$num/$total] Seed: $s (mood filter: $MOOD | chords #$cv | arp/motif #$mv) ==="
     cat "$LIVE_PATCH"
     echo "----------------------------------------------------------------------"
-    echo "[Enter/n] Next seed   [p] Previous   [m] Cycle mood ($MOOD: $(mood_desc "$MOOD"))"
-    echo "[s] Save preset       [e] Edit live  [q] Quit"
+    echo "[Enter/n] Next seed   [p] Previous       [m] Cycle mood ($MOOD: $(mood_desc "$MOOD"))"
+    echo "[c] Cycle chords      [a] Cycle arp/motif"
+    echo "[s] Save preset       [e] Edit live      [q] Quit"
 }
 
 activate_entry 0
 
-if command -v termux-wake-lock >/dev/null 2>&1; then
-    termux-wake-lock || true
-fi
-
-if ! jack_lsp >/dev/null 2>&1; then
-    echo "Starting JACK2 (opensles, ${JACK_RATE} Hz, period ${JACK_PERIOD})..."
-    jackd -r -d opensles -C 0 -P 2 -r "$JACK_RATE" -p "$JACK_PERIOD" </dev/null >"$JACK_LOG" 2>&1 &
-    JACK_PID=$!
-    STARTED_JACK=1
-
-    ready=0
-    for _ in $(seq 1 20); do
-        if jack_lsp >/dev/null 2>&1; then
-            ready=1
-            break
-        fi
-        if ! kill -0 "$JACK_PID" 2>/dev/null; then
-            echo "ERROR: jackd exited unexpectedly. Log:" >&2
-            cat "$JACK_LOG" >&2 || true
-            exit 1
-        fi
-        sleep 0.25
-    done
-    if [[ "$ready" -ne 1 ]]; then
-        echo "ERROR: Timed out waiting for JACK2. Log:" >&2
-        cat "$JACK_LOG" >&2 || true
-        exit 1
-    fi
-fi
+audio_wake_lock
+audio_start_backend "$JACK_LOG"
 
 : >"$ENGINE_LOG"
 echo "Starting ambient space engine..."
-sclang "$SCRIPT_DIR/space/engine.scd" </dev/null >"$ENGINE_LOG" 2>&1 &
+audio_run_sc "$SCRIPT_DIR/space/engine.scd" </dev/null >"$ENGINE_LOG" 2>&1 &
 SC_PID=$!
 
 sc_ready=0
@@ -261,6 +252,8 @@ while kill -0 "$SC_PID" 2>/dev/null; do
                 NEXT_S="$(new_seed)"
                 HIST_SEEDS+=("$NEXT_S")
                 HIST_MOODS+=("$MOOD")
+                HIST_CHORDS+=(0)
+                HIST_MOTIFS+=(0)
                 HIST_IDX=$(( ${#HIST_SEEDS[@]} - 1 ))
             fi
             activate_entry "$HIST_IDX"
@@ -277,6 +270,18 @@ while kill -0 "$SC_PID" 2>/dev/null; do
                 echo "(Already at first seed in session history)"
             fi
             ;;
+        c|C)
+            HIST_CHORDS[$HIST_IDX]=$(( ${HIST_CHORDS[$HIST_IDX]} + 1 ))
+            activate_entry "$HIST_IDX"
+            echo "~> Cycling chords (#${HIST_CHORDS[$HIST_IDX]}) on seed ${HIST_SEEDS[$HIST_IDX]}..."
+            print_banner
+            ;;
+        a|A)
+            HIST_MOTIFS[$HIST_IDX]=$(( ${HIST_MOTIFS[$HIST_IDX]} + 1 ))
+            activate_entry "$HIST_IDX"
+            echo "~> Cycling arp/motif (#${HIST_MOTIFS[$HIST_IDX]}) on seed ${HIST_SEEDS[$HIST_IDX]}..."
+            print_banner
+            ;;
         m|M)
             next_mood="auto"
             for i in "${!MOOD_CYCLE[@]}"; do
@@ -290,6 +295,8 @@ while kill -0 "$SC_PID" 2>/dev/null; do
             NEXT_S="$(new_seed)"
             HIST_SEEDS+=("$NEXT_S")
             HIST_MOODS+=("$MOOD")
+            HIST_CHORDS+=(0)
+            HIST_MOTIFS+=(0)
             HIST_IDX=$(( ${#HIST_SEEDS[@]} - 1 ))
             activate_entry "$HIST_IDX"
             echo "-> Mood filter: $MOOD | Crossfading into seed $NEXT_S..."
@@ -305,17 +312,16 @@ while kill -0 "$SC_PID" 2>/dev/null; do
         e|E)
             CUR_S="${HIST_SEEDS[$HIST_IDX]}"
             CUR_M="${HIST_MOODS[$HIST_IDX]}"
+            CUR_CV="${HIST_CHORDS[$HIST_IDX]}"
+            CUR_MV="${HIST_MOTIFS[$HIST_IDX]}"
             SAVE_FILE="$SCRIPT_DIR/presets/seed_${CUR_S}.scd"
-            CACHE_FILE="$SURFER_DIR/seed_${CUR_S}_${CUR_M}.scd"
+            CACHE_FILE="$SURFER_DIR/seed_${CUR_S}_${CUR_M}_c${CUR_CV}_a${CUR_MV}.scd"
             mkdir -p "$(dirname "$SAVE_FILE")"
             cp "$LIVE_PATCH" "$SAVE_FILE"
             # Point LIVE_PATCH symlink at SAVE_FILE so editor saves hot-reload live with zero audio drop
             ln -sf "$SAVE_FILE" "$LIVE_PATCH"
-            if [[ -n "${EDITOR:-}" ]]; then
-                "$EDITOR" "$SAVE_FILE"
-            else
-                nano "$SAVE_FILE"
-            fi
+            EDITOR_CMD="$(audio_pick_editor)"
+            "$EDITOR_CMD" "$SAVE_FILE"
             cp "$SAVE_FILE" "$CACHE_FILE"
             rm -f "$LIVE_PATCH"
             cp "$SAVE_FILE" "$LIVE_PATCH"

@@ -42,8 +42,21 @@ Most knobs are `0.0` to `1.0`. `freq` is in Hz. Comment out a line with `//` to 
 | `~ice.value(...)` | Pure harmonic crystalline partials | `freq`, `frost`, `drift`, `level` |
 | `~abyss.value(...)` | Warm resonant harmonic chamber | `freq`, `metal`, `depth`, `level`, `followChords` |
 | `~comet.value(...)` | Drifting luminous aurora arc | `freq`, `speed`, `tail`, `level` |
-| `~chords.value(...)` | Slow blooming chord progression | `progression`, `durs`, `level`, `tone`, `attack`, `release`, `followBass` |
-| `~motif.value(...)` | Sparse chime/swell note sequence | `notes`, `durs`, `voice`, `release`, `level`, `tone`, `panSpread`, `followChords` |
+| `~chords.value(...)` | Slow or flowing chord progression | `progression`, `durs`, `level`, `tone`, `attack`, `release`, `followBass`, `voice` (`\swell`, `\keys`, `\brass`, `\organ`, `\glass`) |
+| `~motif.value(...)` | Sparse chime/arp note sequence | `notes`, `durs`, `voice` (`\bell`, `\pluck`, `\marimba`, `\keys`, `\flute`, `\swell`, `\glass`), `release`, `level`, `tone`, `panSpread`, `followChords` |
+
+## Mood Profiles (`--mood`)
+
+Each mood couples tempo, reverb character, chord register/cadence, instrument palette, and modal tilt:
+
+| Mood | Tempo | Character |
+| --- | --- | --- |
+| `auto` | — | Pick a mood automatically from the seed (default) |
+| `drift` | `54–70 BPM` | Slow meditative cosmic drift, lush space, deep pads & sparse motifs |
+| `cathedral` | `58–76 BPM` | Celestial choir & organ/brass harmonies, wide resonant halls |
+| `orbital` | `66–94 BPM` | Rhythmic cosmic sequencer flow, crisp space, arps & flowing chords |
+| `starlight` | `60–84 BPM` | Weightless crystalline sparkle, brighter modal tilt, high shimmer & chimes |
+| `monolith` | `52–66 BPM` | Deep cinematic space drone, low-register dark harmonies & slow swells |
 
 ## Presets
 
@@ -70,3 +83,7 @@ Override JACK sample rate / buffer period with env vars if needed:
 ```bash
 JACK_RATE=48000 JACK_PERIOD=512 ./edit.sh
 ```
+
+## License
+
+Licensed under the [GNU General Public License v3.0](LICENSE).

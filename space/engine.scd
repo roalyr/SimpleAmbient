@@ -372,6 +372,123 @@ s.waitForBoot({
         Out.ar(out, Pan2.ar(sig * env * amp * 0.55, pan));
     }).add;
 
+    // --- Sequence Voice C: Warm Electric Piano / Space Rhodes ---
+    SynthDef(\space_keys, { |out=0, freq=220, amp=0.10, attack=0.02, hold=1.2, release=2.2, pan=0, tone=0.5|
+        var env, body, tine, trem, cutoff, sig;
+        freq = freq.clip(40, 2800);
+        amp = amp.clip(0.0, 0.45);
+        tone = tone.clip(0.0, 1.0);
+
+        env = EnvGen.kr(Env([0, 1, 0.55, 0], [attack.clip(0.008, 0.6), hold.clip(0.08, 10.0), release.clip(0.35, 10.0)], [2, -2, -4]), doneAction: 2);
+        body = (SinOsc.ar(freq) * 0.56)
+            + (SinOsc.ar(freq * 2.001) * (0.14 + (tone * 0.16)))
+            + (LFTri.ar([freq * 0.999, freq * 1.001]).sum * 0.15);
+        tine = SinOsc.ar(freq * 4.0) * EnvGen.kr(Env.perc(0.004, 0.14 + (tone * 0.18), curve: -5)) * (0.10 + (tone * 0.22));
+        trem = SinOsc.kr(3.2, Rand(0, 6.28)).range(0.90, 1.0);
+        cutoff = (freq * (2.5 + (tone * 5.5))).clip(280, 7200);
+        sig = LeakDC.ar(HPF.ar(LPF.ar((body + tine) * trem, cutoff), 55));
+        Out.ar(out, Pan2.ar(sig * env * amp * 0.95, pan));
+    }).add;
+
+    // --- Sequence Voice D: Analog Cosmic Synth Brass / Slow Filter-Bloom Pad ---
+    SynthDef(\space_brass, { |out=0, freq=220, amp=0.10, attack=1.4, hold=2.0, release=3.2, pan=0, tone=0.5|
+        var env, fEnv, raw, cutoff, sig;
+        freq = freq.clip(40, 1800);
+        amp = amp.clip(0.0, 0.35);
+        tone = tone.clip(0.0, 1.0);
+
+        env = EnvGen.kr(Env.linen(attack.clip(0.12, 6.0), hold.clip(0.15, 12.0), release.clip(0.4, 10.0), curve: \sine), doneAction: 2);
+        fEnv = EnvGen.kr(Env.linen((attack * 1.15).clip(0.15, 6.5), hold.clip(0.15, 12.0), (release * 0.85).clip(0.35, 10.0), curve: \sine));
+        raw = (Saw.ar([freq * 0.9965, freq * 1.0035]).sum * 0.34) + (Pulse.ar(freq, 0.45) * 0.15);
+        cutoff = (freq * (1.35 + (fEnv * (1.8 + (tone * 4.2))))).clip(170, 5200);
+        sig = LeakDC.ar(HPF.ar(RLPF.ar(raw, cutoff, 0.64), 58));
+        Out.ar(out, Pan2.ar(sig * env * amp * 1.15, pan));
+    }).add;
+
+    // --- Sequence Voice E: Drawbar Cathedral Space Organ / Harmonium ---
+    SynthDef(\space_organ, { |out=0, freq=220, amp=0.10, attack=0.45, hold=2.0, release=2.6, pan=0, tone=0.5|
+        var env, f, sig;
+        freq = freq.clip(40, 2200);
+        amp = amp.clip(0.0, 0.35);
+        tone = tone.clip(0.0, 1.0);
+
+        env = EnvGen.kr(Env.linen(attack.clip(0.05, 6.0), hold.clip(0.15, 12.0), release.clip(0.35, 10.0), curve: \sine), doneAction: 2);
+        f = freq * (1.0 + (SinOsc.kr(4.3, Rand(0, 6.28)) * 0.0018));
+        sig = (SinOsc.ar(f) * 0.48)
+            + (SinOsc.ar(f * 2.0) * (0.24 + (tone * 0.10)))
+            + (SinOsc.ar(f * 19.midiratio) * (0.08 + (tone * 0.12)))
+            + (SinOsc.ar(f * 4.0) * (0.04 + (tone * 0.08)));
+        sig = LeakDC.ar(HPF.ar(LPF.ar(sig, (freq * (3.0 + (tone * 6.0))).clip(320, 7200)), 58));
+        Out.ar(out, Pan2.ar(sig * env * amp * 0.52, pan));
+    }).add;
+
+    // --- Sequence Voice F: Ethereal Bowed Crystal / Glass Harmonica ---
+    SynthDef(\space_glass, { |out=0, freq=260, amp=0.10, attack=1.2, hold=2.0, release=3.2, pan=0, tone=0.5|
+        var env, mod, sig;
+        freq = freq.clip(55, 2600);
+        amp = amp.clip(0.0, 0.40);
+        tone = tone.clip(0.0, 1.0);
+
+        env = EnvGen.kr(Env.linen(attack.clip(0.12, 6.0), hold.clip(0.15, 12.0), release.clip(0.4, 10.0), curve: \sine), doneAction: 2);
+        mod = SinOsc.ar(freq * 2.0, 0, (freq * (0.06 + (tone * 0.22))).clip(0.0, 180.0));
+        sig = (SinOsc.ar(freq + mod) * 0.56)
+            + (SinOsc.ar(freq * 2.001) * 0.22)
+            + (SinOsc.ar(freq * 7.midiratio) * 0.12);
+        sig = LeakDC.ar(HPF.ar(LPF.ar(sig, (freq * (3.0 + (tone * 5.0))).clip(360, 8000)), 75));
+        Out.ar(out, Pan2.ar(sig * env * amp * 0.56, pan));
+    }).add;
+
+    // --- Sequence Voice G: Silky Cosmic Harp / Pluck ---
+    SynthDef(\space_pluck, { |out=0, freq=440, amp=0.14, attack=0.008, release=2.6, pan=0, tone=0.5|
+        var env, fEnv, exc, body, cutoff, sig;
+        freq = freq.clip(55, 3200);
+        amp = amp.clip(0.0, 0.5);
+        tone = tone.clip(0.0, 1.0);
+
+        env = EnvGen.kr(Env.perc(attack.clip(0.004, 0.08), release.clip(0.35, 8.0), curve: -5), doneAction: 2);
+        fEnv = EnvGen.kr(Env.perc(0.004, (release * 0.35).clip(0.12, 2.2), curve: -4));
+        exc = PinkNoise.ar(0.16) * EnvGen.kr(Env.perc(0.002, 0.024, curve: -4));
+        body = (LFTri.ar([freq * 0.999, freq * 1.001]).sum * 0.36)
+            + (Saw.ar(freq) * 0.20)
+            + (SinOsc.ar(freq) * 0.32)
+            + exc;
+        cutoff = (freq * (1.6 + (fEnv * (2.2 + (tone * 6.5))))).clip(260, 8200);
+        sig = LeakDC.ar(HPF.ar(LPF.ar(body, cutoff), 75));
+        Out.ar(out, Pan2.ar(sig * env * amp * 0.72, pan));
+    }).add;
+
+    // --- Sequence Voice H: Warm Woody Felt Mallet ---
+    SynthDef(\space_marimba, { |out=0, freq=440, amp=0.14, attack=0.006, release=2.2, pan=0, tone=0.5|
+        var env, overtone, sub2, sig;
+        freq = freq.clip(55, 2800);
+        amp = amp.clip(0.0, 0.5);
+        tone = tone.clip(0.0, 1.0);
+
+        env = EnvGen.kr(Env.perc(attack.clip(0.004, 0.05), release.clip(0.35, 6.0), curve: -5), doneAction: 2);
+        overtone = SinOsc.ar(freq * 4.0) * EnvGen.kr(Env.perc(0.002, 0.06 + (tone * 0.08), curve: -6)) * (0.14 + (tone * 0.22));
+        sub2 = SinOsc.ar(freq * 2.0) * EnvGen.kr(Env.perc(0.005, (release * 0.32).clip(0.1, 1.5), curve: -4)) * (0.12 + (tone * 0.14));
+        sig = LeakDC.ar(HPF.ar((SinOsc.ar(freq) * 0.72) + sub2 + overtone, 75));
+        Out.ar(out, Pan2.ar(sig * env * amp * 0.76, pan));
+    }).add;
+
+    // --- Sequence Voice I: Breathy Celestial Space Flute ---
+    SynthDef(\space_flute, { |out=0, freq=440, amp=0.13, attack=0.28, hold=1.2, release=2.4, pan=0, tone=0.5|
+        var env, vibAmt, f, breath, core, sig;
+        freq = freq.clip(110, 2600);
+        amp = amp.clip(0.0, 0.45);
+        tone = tone.clip(0.0, 1.0);
+
+        env = EnvGen.kr(Env.linen(attack.clip(0.10, 2.5), hold.clip(0.1, 8.0), release.clip(0.45, 8.0), curve: \sine), doneAction: 2);
+        vibAmt = EnvGen.kr(Env([0, 0, 1], [0.22, 0.65])) * 0.0030;
+        f = freq * (1.0 + (SinOsc.kr(4.6, Rand(0, 6.28)) * vibAmt));
+        breath = BPF.ar(PinkNoise.ar(0.32), (f * 2.0).clip(300, 5500), 0.35) * (0.14 + (tone * 0.20));
+        core = (SinOsc.ar(f) * 0.62)
+            + (LFTri.ar(f) * (0.16 + (tone * 0.18)))
+            + (SinOsc.ar(f * 2.0) * (0.06 + (tone * 0.10)));
+        sig = LeakDC.ar(HPF.ar(LPF.ar(core + breath, (f * (2.6 + (tone * 4.5))).clip(360, 6800)), 110));
+        Out.ar(out, Pan2.ar(sig * env * amp * 0.22, pan));
+    }).add;
+
     s.sync;
 
     ~masterSynth = Synth(\space_master, [\inBus, ~masterBus], ~fxGroup);
@@ -582,15 +699,39 @@ s.waitForBoot({
         });
     };
 
+    ~resolveVoice = { |voice, fallback|
+        switch(voice,
+            \bell,    \space_bell,
+            \swell,   \space_swell,
+            \keys,    \space_keys,
+            \brass,   \space_brass,
+            \organ,   \space_organ,
+            \glass,   \space_glass,
+            \pluck,   \space_pluck,
+            \marimba, \space_marimba,
+            \flute,   \space_flute,
+            fallback
+        );
+    };
+
     ~motif = { |notes, durs, voice=\bell, release=4.5, level=0.15, tone=0.5, panSpread=0.6, followChords=false|
-        var inst, nList, dList, spread, baseAmp, baseTone, stepCount, p, startFn;
+        var inst, nList, dList, spread, baseAmp, baseTone, atkVal, useHold, stepCount, p, startFn;
         nList = (notes ?? { [60, 64, 67, 71] }).asArray;
         if (nList.isEmpty) { nList = [Rest(1.0)]; };
         dList = ~sanitizeDurs.value(durs, [2.5, 2.0, 3.0, 3.5]);
         spread = panSpread.asFloat.clip(0.0, 0.9);
         baseAmp = level.asFloat.clip(0.0, 0.5);
         baseTone = tone.asFloat.clip(0.0, 1.0);
-        inst = if (voice == \swell) { \space_swell } { \space_bell };
+        inst = ~resolveVoice.value(voice, \space_bell);
+        atkVal = switch(inst,
+            \space_bell,    0.08,
+            \space_pluck,   0.008,
+            \space_marimba, 0.008,
+            \space_keys,    0.018,
+            \space_flute,   0.28,
+            0.70
+        );
+        useHold = [\space_swell, \space_glass, \space_brass, \space_organ, \space_flute, \space_keys].includes(inst);
         stepCount = 0;
 
         p = Pbind(
@@ -639,8 +780,8 @@ s.waitForBoot({
                     baseTone;
                 };
             }),
-            \attack, if (voice == \swell) { 0.8 } { 0.08 },
-            \hold, if (voice == \swell) {
+            \attack, atkVal,
+            \hold, if (useHold) {
                 Pkey(\dur) * Pfunc({ 0.35 / TempoClock.default.tempo.max(0.2) })
             } { 0.1 },
             \pan, Pwhite(spread.neg, spread)
@@ -663,8 +804,8 @@ s.waitForBoot({
         };
     };
 
-    ~chords = { |progression, durs, level=0.09, tone=0.45, attack=2.2, release=4.0, followBass=false|
-        var progList, dList, baseAmp, baseTone, firstInfo, p, startFn;
+    ~chords = { |progression, durs, level=0.09, tone=0.45, attack=2.2, release=4.0, followBass=false, voice=\swell|
+        var inst, holdFrac, progList, dList, baseAmp, baseTone, firstInfo, p, startFn;
         progList = (progression ?? { [[57, 64, 69], [53, 60, 67]] });
         if (progList.isCollection.not or: { progList.isEmpty }) {
             progList = [[57, 64, 69]];
@@ -672,6 +813,8 @@ s.waitForBoot({
         dList = ~sanitizeDurs.value(durs, [8.0, 8.0]);
         baseAmp = level.asFloat.clip(0.0, 0.35);
         baseTone = tone.asFloat.clip(0.0, 1.0);
+        inst = ~resolveVoice.value(voice, \space_swell);
+        holdFrac = if (inst == \space_keys) { 0.36 } { 0.45 };
 
         ~followBassActive = followBass;
         firstInfo = ~detectChordInfo.value(progList[0]);
@@ -684,7 +827,7 @@ s.waitForBoot({
         };
 
         p = Pbind(
-            \instrument, \space_swell,
+            \instrument, inst,
             \out, ~masterBus,
             \group, ~layerGroup,
             \rawChord, Pseq(progList, inf),
@@ -717,8 +860,8 @@ s.waitForBoot({
                     baseTone;
                 };
             }),
-            \attack, attack.asFloat.clip(0.2, 6.0),
-            \hold, Pkey(\dur) * Pfunc({ 0.45 / TempoClock.default.tempo.max(0.2) }),
+            \attack, attack.asFloat.clip(0.01, 6.0),
+            \hold, Pkey(\dur) * Pfunc({ holdFrac / TempoClock.default.tempo.max(0.2) }),
             \release, release.asFloat.clip(0.5, 10.0),
             \pan, Pseq([[-0.38, 0.0, 0.38], [0.38, 0.0, -0.38]], inf)
         );

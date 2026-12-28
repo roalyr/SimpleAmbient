@@ -20,6 +20,18 @@ DEST=""
 
 MOOD_CYCLE=("auto" "drift" "cathedral" "orbital" "starlight" "monolith")
 
+mood_desc() {
+    case "$1" in
+        auto)      echo "pick a mood automatically from the seed" ;;
+        drift)     echo "slow meditative cosmic drift, 54-70 BPM" ;;
+        cathedral) echo "choir & organ/brass harmonies, 58-76 BPM" ;;
+        orbital)   echo "rhythmic arps & flowing chords, 66-94 BPM" ;;
+        starlight) echo "bright crystalline shimmer & chimes, 60-84 BPM" ;;
+        monolith)  echo "deep low-register drone & swells, 52-66 BPM" ;;
+        *)         echo "$1" ;;
+    esac
+}
+
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --mood)
@@ -52,6 +64,11 @@ while [[ $# -gt 0 ]]; do
             ;;
         -h|--help)
             sed -n '4,11p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+            echo ""
+            echo "Moods (--mood):"
+            for m in "${MOOD_CYCLE[@]}"; do
+                printf "  %-10s %s\n" "$m" "$(mood_desc "$m")"
+            done
             exit 0
             ;;
         --*)
@@ -159,7 +176,7 @@ print_banner() {
     echo "=== [$num/$total] Seed: $s (mood filter: $MOOD) ==="
     cat "$LIVE_PATCH"
     echo "----------------------------------------------------------------------"
-    echo "[Enter/n] Next seed   [p] Previous   [m] Cycle mood ($MOOD)"
+    echo "[Enter/n] Next seed   [p] Previous   [m] Cycle mood ($MOOD: $(mood_desc "$MOOD"))"
     echo "[s] Save preset       [e] Edit live  [q] Quit"
 }
 

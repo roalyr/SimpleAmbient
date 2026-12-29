@@ -724,7 +724,7 @@ s.waitForBoot({
     };
 
     ~motif = { |notes, durs, voice=\bell, release=4.5, level=0.15, tone=0.5, panSpread=0.6, followChords=false|
-        var inst, nList, dList, spread, baseAmp, baseTone, atkVal, useHold, stepCount, p, startFn;
+        var inst, nList, dList, spread, baseAmp, baseTone, atkVal, useHold, p, startFn;
         nList = (notes ?? { [60, 64, 67, 71] }).asArray;
         if (nList.isEmpty) { nList = [Rest(1.0)]; };
         dList = ~sanitizeDurs.value(durs, [2.5, 2.0, 3.0, 3.5]);
@@ -741,7 +741,6 @@ s.waitForBoot({
             0.70
         );
         useHold = [\space_swell, \space_glass, \space_brass, \space_organ, \space_flute, \space_keys].includes(inst);
-        stepCount = 0;
 
         p = Pbind(
             \instrument, inst,
@@ -749,26 +748,14 @@ s.waitForBoot({
             \group, ~layerGroup,
             \rawNote, Pseq(nList, inf),
             \midinote, Pfunc({ |ev|
-                var raw, idx, thinRest;
-                raw = ev[\rawNote];
-                idx = stepCount;
-                stepCount = stepCount + 1;
+                var raw = ev[\rawNote];
                 if (raw.isNumber.not) {
                     raw;
                 } {
-                    if (~arcActive and: { ~arcEnergy < 0.48 }) {
-                        Rest(0);
+                    if (followChords and: { ~currentChordPool.notNil }) {
+                        ~snapNoteToPool.value(raw, ~currentChordPool);
                     } {
-                        thinRest = (~arcActive and: { ~arcEnergy < 0.68 } and: { (idx % 2) == 1 } and: { 0.45.coin });
-                        if (thinRest) {
-                            Rest(0);
-                        } {
-                            if (followChords and: { ~currentChordPool.notNil }) {
-                                ~snapNoteToPool.value(raw, ~currentChordPool);
-                            } {
-                                raw;
-                            };
-                        };
+                        raw;
                     };
                 };
             }),
@@ -776,7 +763,7 @@ s.waitForBoot({
             \dur, Pseq(dList, inf),
             \amp, Pfunc({
                 if (~arcActive) {
-                    (baseAmp * ~arcEnergy.linlin(0.48, 1.0, 0.52, 1.05).clip(0.4, 1.08)).clip(0.0, 0.5);
+                    (baseAmp * ~arcEnergy.clip(0.0, 1.0).linlin(0.0, 1.0, 0.25, 1.05)).clip(0.0, 0.5);
                 } {
                     baseAmp;
                 };
@@ -784,7 +771,7 @@ s.waitForBoot({
             \release, release.asFloat.clip(0.4, 12.0),
             \tone, Pfunc({
                 if (~arcActive) {
-                    (baseTone * ~arcEnergy.linlin(0.48, 1.0, 0.68, 1.12)).clip(0.0, 1.0);
+                    (baseTone * ~arcEnergy.clip(0.0, 1.0).linlin(0.0, 1.0, 0.45, 1.12)).clip(0.0, 1.0);
                 } {
                     baseTone;
                 };

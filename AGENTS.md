@@ -1,13 +1,16 @@
-# Agent Instructions — Audio-as-Code (Ambient Space Workflow)
+# Agent Instructions — SimpleAmbient (Audio-as-Code)
 
-High-signal invariants and regression guards for working on this repository. Read this before editing `space/engine.scd`, `space/generate_random.py`, or any launcher script.
+High-signal invariants and regression guards for working on this repository. Read this before editing `space/engine.scd`, `space/library.py`, `space/generate_random.py`, `space/tui*.py`, or any launcher script.
 
 ## 1. Project Overview & File Map
 
-Termux + SuperCollider 3.14 + JACK2 (OpenSL ES) setup for live-coded, hot-reloading ambient space music (licensed under GNU GPLv3 — see `LICENSE`).
+Termux / Linux + SuperCollider 3.14 + PipeWire-JACK / JACK2 (ALSA / OpenSL ES) setup for live-coded, hot-reloading ambient space music (GNU GPLv3 — see `LICENSE`).
 
-- **`space/engine.scd`** — Audio engine: master bus, 10 texture SynthDefs, 9 sequence SynthDefs (`\space_bell`, `\space_swell`, `\space_keys`, `\space_brass`, `\space_organ`, `\space_glass`, `\space_pluck`, `\space_marimba`, `\space_flute`), `~arc`, `~blocks`, `~chords`, `~motif`, and click-free hot-reload loop. **Core SuperCollider UGens only (no `sc3-plugins`).**
-- **`space/generate_random.py`** — Deterministic seeded preset generator (stdlib Python only) with 6 mood archetypes (including `dark`), 5 modes (including `phrygian`), band-balanced layers, validated voicings, and tweak-friendly headers/companions.
+- **`space/engine.scd`** — Audio engine: master bus, 10 texture SynthDefs, 9 sequence SynthDefs (`\space_bell`, `\space_swell`, `\space_keys`, `\space_brass`, `\space_organ`, `\space_glass`, `\space_pluck`, `\space_marimba`, `\space_flute`), `~arc`, `~blocks`, `~chords`, `~motif`, click-free hot-reload loop, live telemetry (`SPACE_STATE:`, `SPACE_CHORD:`), `SPACE_CTRL_REQ` (`resetpos`, `pause`, `resume`, `restart`, `nextblock`), and `SPACE_RENDER_REQ` in-engine WAV recording. **Core SuperCollider UGens only (no `sc3-plugins`).**
+- **`space/library.py`** — Unified pure-data library (textures, bands, scales, progressions, voicings, pentatonic maps, 26 arps, 15 motifs, block/energy arcs, moods, voices, registers, cadences, and UI labels).
+- **`space/generate_random.py`** — Deterministic seeded preset generator (stdlib Python only) importing & re-exporting from `space/library.py`.
+- **`tui.sh` / `space/tui.py` / `space/tui_state.py`** — Live studio TUI: 4 texture slots + per-slot & section volumes, pattern sparkline, live loop bar, `Space`/`.`/`Tab` transport, `[m]` mute, `[w]` WAV render (defaults to 1 full loop), `.tui_session.scd` autosave/resume, and auto-`Custom` preservation for manual `[e]` edits.
+- **`space/lib_audio.sh` / `install.sh`** — Shared platform/audio helpers and Linux/Termux installer (`--check`).
 - **`random.sh`** — Interactive live crossfading seed surfer (single persistent `sclang` process) plus `--mood`, `--save`, `--edit`, `--print`.
 - **`edit.sh` / `play.sh` / `render.sh`** — Live editor, listener, and offline WAV renderer (`recordings/*.wav`).
 - **`patch.scd` & `presets/*.scd`** — Active user patch and saved presets (must stay 100% backward-compatible).
@@ -82,8 +85,9 @@ Measure every new or modified SynthDef in NRT (no NaN/Inf, clean headroom, balan
 ## 5. CLI & Workflow Invariants
 
 - **`random.sh` live surfer:** Keep one persistent `sclang` process alive; symlink `$LIVE_PATCH -> presets/seed_<SEED>.scd` during `[e]` editing (survives in-place and atomic saves), then restore a file copy on editor exit so surfing never overwrites saved presets. Preserve non-TTY fallback.
+- **`tui.sh` / `space/tui.py`:** Keep autosave (`.tui_session.scd`, gitignored) unmuted; keep playback position preserved on individual tweaks (`resetpos` only on full scene switches: `r`, `l`, `Mood Preset`, `.`). Never overwrite `live.scd` when `PATCH ERR` occurs on `[e]` exit.
 - **`play.sh` / `render.sh`:** Validate patch file existence (and positive numeric duration in `render.sh`) before booting JACK2/SC.
-- **Mood sync:** Keep `MOOD_DESCRIPTIONS` and mood summaries in sync across `space/generate_random.py`, `random.sh`, and `README.md`.
+- **Mood sync:** Keep `MOOD_DESCRIPTIONS` and mood summaries in sync across `space/library.py`, `random.sh`, and `README.md`.
 
 ## 6. Required Verification Checklist
 

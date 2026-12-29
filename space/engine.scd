@@ -7,7 +7,13 @@ s.options.numInputBusChannels = 0;
 s.options.numOutputBusChannels = 2;
 
 s.waitForBoot({
-    var patchPath, renderSecStr, renderOut, lastContent, pollRoutine;
+    var patchPath, renderSecStr, renderOut, lastContent, pollRoutine, renderReqPath, ctrlReqPath, recActive;
+    recActive = false;
+    ~paused = false;
+    ~macroRoutine = nil;
+    ~savedMacroIdx = 0;
+    ~savedChordStep = 0;
+    ~resumePos = false;
 
     TempoClock.default.tempo = 1.0;
 
@@ -806,7 +812,7 @@ s.waitForBoot({
     };
 
     ~chords = { |progression, durs, level=0.09, tone=0.45, attack=2.2, release=4.0, followBass=false, voice=\swell|
-        var inst, holdFrac, progList, dList, baseAmp, baseTone, firstInfo, p, startFn;
+        var inst, holdFrac, progList, dList, baseAmp, baseTone, firstInfo, chordStep, p, startFn;
         progList = (progression ?? { [[57, 64, 69], [53, 60, 67]] });
         if (progList.isCollection.not or: { progList.isEmpty }) {
             progList = [[57, 64, 69]];
@@ -816,9 +822,10 @@ s.waitForBoot({
         baseTone = tone.asFloat.clip(0.0, 1.0);
         inst = ~resolveVoice.value(voice, \space_swell);
         holdFrac = if (inst == \space_keys) { 0.36 } { 0.45 };
+        chordStep = if (~resumePos) { ~savedChordStep } { 0 };
 
         ~followBassActive = followBass;
-        firstInfo = ~detectChordInfo.value(progList[0]);
+        firstInfo = ~detectChordInfo.value(progList.wrapAt(chordStep));
         if (firstInfo.notNil) {
             ~currentChordRootPc = firstInfo[\rootPc];
             ~currentChordPool = firstInfo[\pool];
@@ -831,10 +838,13 @@ s.waitForBoot({
             \instrument, inst,
             \out, ~masterBus,
             \group, ~layerGroup,
-            \rawChord, Pseq(progList, inf),
+            \rawChord, Pseq(progList.rotate(chordStep), inf),
             \midinote, Pfunc({ |ev|
                 var ch, info;
                 ch = ev[\rawChord];
+                chordStep = chordStep + 1;
+                ~savedChordStep = chordStep;
+                ("SPACE_CHORD: " ++ (((chordStep - 1) % progList.size) + 1) ++ "/" ++ progList.size).postln;
                 info = ~detectChordInfo.value(ch);
                 if (info.notNil) {
                     ~currentChordRootPc = info[\rootPc];
@@ -846,7 +856,7 @@ s.waitForBoot({
                 ch;
             }),
             \ctranspose, Pfunc({ ~blockSemi }),
-            \dur, Pseq(dList, inf),
+            \dur, Pseq(dList.rotate(chordStep), inf),
             \amp, Pfunc({
                 if (~arcActive) {
                     (baseAmp * ~arcEnergy.linlin(0.0, 1.0, 0.42, 1.05)).clip(0.0, 0.35);
@@ -925,8 +935,9 @@ s.waitForBoot({
 
     ~startMacroRoutine = {
         Routine({
-            var idx = 0;
+            var idx = if (~resumePos) { ~savedMacroIdx } { 0 }, blockCount;
             loop {
+                ~savedMacroIdx = idx;
                 if (~blocksActive) {
                     ~blockSemi = ~blockSemisList.wrapAt(idx);
                     ~blockMotifOct = ~blockOctsList.wrapAt(idx);
@@ -937,6 +948,8 @@ s.waitForBoot({
                         ~masterSynth.set(\arcSpace, ~arcEnergy, \arcGlide, ~arcGlide);
                     };
                 };
+                blockCount = ~blockSemisList.size.max(~arcEnergyList.size).max(1);
+                ("SPACE_STATE: block=" ++ ((idx % blockCount) + 1) ++ "/" ++ blockCount ++ " semi=" ++ ~blockSemi ++ " oct=" ++ ~blockMotifOct ++ " energy=" ++ ~arcEnergy.round(0.01)).postln;
                 ~updateLayerStates.value(~activeSynths);
                 ~blockBeats.wait;
                 idx = idx + 1;
@@ -950,7 +963,7 @@ s.waitForBoot({
         patchPath = (Platform.userHomeDir +/+ "audio-as-code/patch.scd");
     };
 
-    ~loadPatch = {
+    ~loadPatch = { |preservePos=false|
         var compiled, ok, oldSynths, oldPlayers, prevState, newPlayers;
         if (File.exists(patchPath).not) {
             "SPACE_PATCH_ERROR: file not found (keeping previous sound)".postln;
@@ -1020,9 +1033,16 @@ s.waitForBoot({
                     ~updateLayerStates.value(~activeSynths);
                     ~applySpace.value(~pendingSpace);
 
+                    if (preservePos.not) {
+                        ~savedMacroIdx = 0;
+                        ~savedChordStep = 0;
+                    };
+                    ~resumePos = preservePos;
+                    ~macroRoutine = nil;
                     newPlayers = List.new;
                     if (~blocksActive or: { ~arcActive }) {
-                        newPlayers.add(~startMacroRoutine.value);
+                        ~macroRoutine = ~startMacroRoutine.value;
+                        newPlayers.add(~macroRoutine);
                     };
                     if (~pendingChordFn.notNil) {
                         newPlayers.add(~pendingChordFn.value);
@@ -1030,6 +1050,7 @@ s.waitForBoot({
                     ~pendingMotifFns.do({ |fn|
                         newPlayers.add(fn.value);
                     });
+                    ~resumePos = false;
                     ~activePlayers = newPlayers;
 
                     ~pendingSynths = nil;
@@ -1099,19 +1120,98 @@ s.waitForBoot({
         "SPACE_RENDER_DONE".postln;
         0.exit;
     } {
-        ~loadPatch.value;
+        renderReqPath = "SPACE_RENDER_REQ".getenv;
+        ctrlReqPath = "SPACE_CTRL_REQ".getenv;
+        ~loadPatch.value(false);
         lastContent = try { File.readAllString(patchPath); } { nil };
         "SPACE_ENGINE_READY".postln;
 
         pollRoutine = Routine({
             loop {
-                var curContent;
+                var curContent, reqRaw, reqLines, recSec, recOut, ctrlCmd;
                 0.35.wait;
                 if (File.exists(patchPath)) {
                     curContent = try { File.readAllString(patchPath); } { nil };
                     if (curContent.notNil and: { curContent.isEmpty.not } and: { curContent != lastContent }) {
                         lastContent = curContent;
-                        ~loadPatch.value;
+                        if (~paused.not) {
+                            ~loadPatch.value(false);
+                        };
+                    };
+                };
+                if (ctrlReqPath.notNil and: { ctrlReqPath.isEmpty.not } and: { File.exists(ctrlReqPath) }) {
+                    ctrlCmd = try { File.readAllString(ctrlReqPath).stripWhiteSpace; } { "" };
+                    try { File.delete(ctrlReqPath); } {};
+                    switch(ctrlCmd,
+                        "pause", {
+                            if (~paused.not) {
+                                ~paused = true;
+                                ~activePlayers.do({ |pl| try { pl.stop; } {}; });
+                                ~activeSynths.do({ |item| try { item[\synth].set(\gate, 0); } {}; });
+                                ~activePlayers = List.new;
+                                ~activeSynths = List.new;
+                                ~macroRoutine = nil;
+                                "SPACE_PAUSED".postln;
+                            };
+                        },
+                        "resume", {
+                            if (~paused) {
+                                ~paused = false;
+                                ~loadPatch.value(true);
+                                "SPACE_RESUMED".postln;
+                            };
+                        },
+                        "restart", {
+                            ~paused = false;
+                            ~savedMacroIdx = 0;
+                            ~savedChordStep = 0;
+                            ~loadPatch.value(false);
+                            "SPACE_RESTARTED".postln;
+                        },
+                        "nextblock", {
+                            if (~paused) {
+                                ~paused = false;
+                                ~savedMacroIdx = ~savedMacroIdx + 1;
+                                ~loadPatch.value(true);
+                            } {
+                                if (~blocksActive or: { ~arcActive }) {
+                                    if (~macroRoutine.notNil) {
+                                        try { ~macroRoutine.stop; } {};
+                                        ~activePlayers.remove(~macroRoutine);
+                                    };
+                                    ~savedMacroIdx = ~savedMacroIdx + 1;
+                                    ~resumePos = true;
+                                    ~macroRoutine = ~startMacroRoutine.value;
+                                    ~resumePos = false;
+                                    ~activePlayers.add(~macroRoutine);
+                                };
+                            };
+                            "SPACE_NEXT_BLOCK".postln;
+                        }
+                    );
+                };
+                if (renderReqPath.notNil and: { renderReqPath.isEmpty.not } and: { File.exists(renderReqPath) } and: { recActive.not }) {
+                    reqRaw = try { File.readAllString(renderReqPath); } { nil };
+                    try { File.delete(renderReqPath); } {};
+                    if (reqRaw.notNil) {
+                        reqLines = reqRaw.split($\n).collect({ |l| l.stripWhiteSpace }).select({ |l| l.isEmpty.not });
+                        if (reqLines.size >= 2) {
+                            recSec = reqLines[0].asFloat.clip(4.0, 3600.0);
+                            recOut = reqLines[1];
+                            recActive = true;
+                            Routine({
+                                s.recHeaderFormat = "wav";
+                                s.recSampleFormat = "int16";
+                                s.prepareForRecord(recOut, 2);
+                                s.sync;
+                                s.record;
+                                ("SPACE_REC_START: " ++ recOut ++ " (" ++ recSec ++ "s)").postln;
+                                recSec.wait;
+                                s.stopRecording;
+                                ("SPACE_REC_DONE: " ++ recOut).postln;
+                                recActive = false;
+                            }).play(AppClock);
+                        };
                     };
                 };
             }

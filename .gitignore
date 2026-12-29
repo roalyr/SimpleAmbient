@@ -3,3 +3,4 @@ space/__pycache__/
 recordings/*.wav
 *.osc
 .env
+.tui_session.scd

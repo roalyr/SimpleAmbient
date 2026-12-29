@@ -424,7 +424,7 @@ if [[ "$FAILS" -gt 0 ]]; then
 fi
 
 echo "Ready! Quick start:"
-echo "  ./tui.sh                           # Live studio TUI (Up/Dn field, Lt/Rt cycle, r/l/s)"
+echo "  ./tui.sh                           # Live studio TUI (Up/Dn field, Lt/Rt adjust, r/l/s)"
 echo "  ./random.sh                        # Live seed surfer (Enter=next, m=mood, s=save, e=edit)"
 echo "  ./edit.sh                          # Open patch.scd with live hot-reload"
 echo "  ./play.sh presets/deep_void.scd    # Listen to a preset"

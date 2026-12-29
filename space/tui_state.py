@@ -16,30 +16,21 @@ if _SPACE_DIR not in sys.path:
     sys.path.insert(0, _SPACE_DIR)
 
 import generate_random as gr  # noqa: E402
-
-ALL_LAYERS: tuple[tuple[str, str], ...] = (
-    ("void", "LOW"),
-    ("abyss", "LOW"),
-    ("pulse", "LOW"),
-    ("nebula", "MID"),
-    ("choir", "MID"),
-    ("solarWind", "AIR"),
-    ("comet", "AIR"),
-    ("shimmer", "HI"),
-    ("ice", "HI"),
-    ("pulsar", "HI"),
+from library import (  # noqa: E402
+    ALL_LAYERS,
+    ALL_MOTIF_VOICES,
+    CHORD_CADENCES,
+    CHORD_REGISTERS,
+    CHORD_VOICES,
+    LAYER_BAND_MAP,
+    LAYER_NAMES,
+    MOOD_NAMES,
 )
-LAYER_BAND_MAP: dict[str, str] = dict(ALL_LAYERS)
-LAYER_NAMES: tuple[str, ...] = tuple(name for name, _ in ALL_LAYERS)
 
-CHORD_REGISTERS: tuple[str, ...] = ("low_warm", "mid_open", "high_airy")
-CHORD_CADENCES: tuple[str, ...] = ("short_flow", "medium_drift", "slow_bloom")
+NUM_TEXTURE_SLOTS = 4
 SCALE_NAMES: tuple[str, ...] = tuple(gr.SCALES.keys())
 ARC_NAMES: tuple[str, ...] = tuple(gr.BLOCK_ARCS.keys())
 ENERGY_NAMES: tuple[str, ...] = tuple(gr.ARC_SHAPES.keys())
-MOOD_NAMES: tuple[str, ...] = gr.MOOD_NAMES
-CHORD_VOICES: tuple[str, ...] = gr.CHORD_VOICES
-ALL_MOTIF_VOICES: tuple[str, ...] = gr.ALL_MOTIF_VOICES
 
 NOTE_TO_PC: dict[str, int] = {name: i for i, name in enumerate(gr.NOTE_NAMES)}
 
@@ -78,8 +69,12 @@ def _cycle_tuple(items: tuple[str, ...], current: str, delta: int) -> str:
     return items[(idx + delta) % len(items)]
 
 
-def _extract_block(text: str, fn_name: str) -> tuple[bool, str | None]:
-    """Extract an active or commented-out multi-line `~<fn_name>.value(...);` block."""
+def _norm_scd(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _extract_block_with_spans(text: str, fn_name: str) -> tuple[bool, str | None, set[int]]:
+    """Extract an active or commented-out multi-line `~<fn_name>.value(...);` block and its line indices."""
     lines = text.splitlines()
     active_pat = re.compile(rf"^\s*~{fn_name}\.value\(")
     comment_pat = re.compile(rf"^\s*//\s*~{fn_name}\.value\(")
@@ -87,17 +82,24 @@ def _extract_block(text: str, fn_name: str) -> tuple[bool, str | None]:
     for is_active, pat in ((True, active_pat), (False, comment_pat)):
         for i, line in enumerate(lines):
             if pat.match(line):
+                spans = {i}
                 collected = [re.sub(r"^\s*//\s?", "", line) if not is_active else line]
                 if ");" in line:
-                    return is_active, "\n".join(collected)
+                    return is_active, "\n".join(collected), spans
                 for j in range(i + 1, min(i + 20, len(lines))):
                     nxt = lines[j]
+                    spans.add(j)
                     cleaned = re.sub(r"^\s*//\s?", "", nxt) if not is_active else nxt
                     collected.append(cleaned)
                     if ");" in cleaned:
-                        return is_active, "\n".join(collected)
-                return is_active, "\n".join(collected)
-    return False, None
+                        return is_active, "\n".join(collected), spans
+                return is_active, "\n".join(collected), spans
+    return False, None, set()
+
+
+def _extract_block(text: str, fn_name: str) -> tuple[bool, str | None]:
+    active, block, _spans = _extract_block_with_spans(text, fn_name)
+    return active, block
 
 
 @dataclass
@@ -197,6 +199,12 @@ class PatchState:
     # Textures
     texture_master_vol: float = 1.0
     layers: dict[str, LayerState] = field(default_factory=dict)
+    texture_slots: list[str | None] = field(default_factory=lambda: [None] * NUM_TEXTURE_SLOTS)
+
+    # Custom / passthrough manual edits
+    custom_blocks_block: str | None = None
+    custom_arc_block: str | None = None
+    custom_extra_lines: list[str] = field(default_factory=list)
 
     @property
     def root_hz(self) -> float:
@@ -218,6 +226,25 @@ class PatchState:
     def chord_prog_name(self) -> str:
         progs = gr.PROGRESSIONS_BY_SCALE[self.scale_name]
         return progs[self.chord_prog_idx % len(progs)][0]
+
+    @property
+    def extra_active_layers_count(self) -> int:
+        in_slots = {ln for ln in self.texture_slots if ln is not None}
+        return sum(1 for ln, ls in self.layers.items() if ls.enabled and ln not in in_slots)
+
+    def custom_sections(self) -> list[str]:
+        out: list[str] = []
+        if self.custom_chords_block is not None:
+            out.append("chords")
+        if self.custom_motif_block is not None:
+            out.append("motif")
+        if self.custom_blocks_block is not None:
+            out.append("blocks")
+        if self.custom_arc_block is not None:
+            out.append("arc")
+        if self.custom_extra_lines:
+            out.append("extra")
+        return out
 
     def clone(self) -> "PatchState":
         return PatchState(
@@ -257,7 +284,18 @@ class PatchState:
                 k: LayerState(v.name, v.band, v.enabled, v.raw_call, v.base_level)
                 for k, v in self.layers.items()
             },
+            texture_slots=list(self.texture_slots),
+            custom_blocks_block=self.custom_blocks_block,
+            custom_arc_block=self.custom_arc_block,
+            custom_extra_lines=list(self.custom_extra_lines),
         )
+
+    def _init_slots_from_layers(self) -> None:
+        active = [ln for ln in LAYER_NAMES if ln in self.layers and self.layers[ln].enabled]
+        slots: list[str | None] = active[:NUM_TEXTURE_SLOTS]
+        while len(slots) < NUM_TEXTURE_SLOTS:
+            slots.append(None)
+        self.texture_slots = slots
 
     @classmethod
     def new_random_seed(cls) -> str:
@@ -434,7 +472,7 @@ class PatchState:
         m_pan = rng.uniform(0.38, 0.74)
         follow_chords = rng.random() < 0.85
 
-        return cls(
+        state = cls(
             seed=str(seed),
             source=f"seed:{seed}",
             dirty=False,
@@ -469,6 +507,8 @@ class PatchState:
             texture_master_vol=1.0,
             layers=layers,
         )
+        state._init_slots_from_layers()
+        return state
 
     @classmethod
     def from_file(cls, path: Path) -> "PatchState":
@@ -521,7 +561,13 @@ class PatchState:
                 ls.enabled = False
             state._refresh_inactive_layers()
 
+        consumed_lines: set[int] = set()
+        raw_lines = text.splitlines()
+
         # Overlay ~space
+        for i, line in enumerate(raw_lines):
+            if re.match(r"^\s*~space\.value\([^)]*\)\s*;", line):
+                consumed_lines.add(i)
         sm = _SPACE_RE.search(text)
         if sm:
             args = sm.group(1)
@@ -531,16 +577,20 @@ class PatchState:
             state.space_width = _extract_float(args, "width", state.space_width)
 
         # Overlay ~bpm
+        for i, line in enumerate(raw_lines):
+            if re.match(r"^\s*~bpm\.value\(\s*([0-9]+(?:\.[0-9]+)?)\s*\)\s*;", line):
+                consumed_lines.add(i)
         bm = _BPM_RE.search(text)
         if bm:
             state.bpm = max(36, min(120, int(round(float(bm.group(1))))))
 
         # Overlay active/commented texture layers
         found_layers: dict[str, LayerState] = {}
-        for line in text.splitlines():
+        for i, line in enumerate(raw_lines):
             lm = _LAYER_LINE_RE.match(line)
             if not lm:
                 continue
+            consumed_lines.add(i)
             commented, call, lname = lm.group(1), lm.group(2).strip(), lm.group(3)
             enabled = commented is None
             base_lvl = _extract_float(call, "level", 0.20)
@@ -556,27 +606,37 @@ class PatchState:
         for lname, ls in found_layers.items():
             state.layers[lname] = ls
 
-        # Overlay ~chords block
-        c_active, c_block = _extract_block(text, "chords")
+        # Extract ~blocks, ~arc, ~chords, ~motif with line spans
+        _b_active, b_block, b_spans = _extract_block_with_spans(text, "blocks")
+        consumed_lines.update(b_spans)
+        _a_active, a_block, a_spans = _extract_block_with_spans(text, "arc")
+        consumed_lines.update(a_spans)
+
+        c_active, c_block, c_spans = _extract_block_with_spans(text, "chords")
+        consumed_lines.update(c_spans)
+        c_voice_known = True
         if c_block is not None:
             state.chords_enabled = c_active
-            if not hdr:
-                state.custom_chords_block = c_block
             vm = re.search(r"\bvoice\s*:\s*\\([a-zA-Z0-9_]+)", c_block)
-            if vm and vm.group(1) in CHORD_VOICES:
-                state.chord_voice = vm.group(1)
+            if vm:
+                if vm.group(1) in CHORD_VOICES:
+                    state.chord_voice = vm.group(1)
+                else:
+                    c_voice_known = False
             state.chord_level = _extract_float(c_block, "level", state.chord_level)
             state.chord_tone = _extract_float(c_block, "tone", state.chord_tone)
 
-        # Overlay ~motif block
-        m_active, m_block = _extract_block(text, "motif")
+        m_active, m_block, m_spans = _extract_block_with_spans(text, "motif")
+        consumed_lines.update(m_spans)
+        m_voice_known = True
         if m_block is not None:
             state.motif_enabled = m_active
-            if not hdr:
-                state.custom_motif_block = m_block
             vm = re.search(r"\bvoice\s*:\s*\\([a-zA-Z0-9_]+)", m_block)
-            if vm and vm.group(1) in ALL_MOTIF_VOICES:
-                state.motif_voice = vm.group(1)
+            if vm:
+                if vm.group(1) in ALL_MOTIF_VOICES:
+                    state.motif_voice = vm.group(1)
+                else:
+                    m_voice_known = False
             state.motif_level = _extract_float(m_block, "level", state.motif_level)
             state.motif_tone = _extract_float(m_block, "tone", state.motif_tone)
             state.motif_pan = _extract_float(m_block, "panSpread", state.motif_pan)
@@ -616,6 +676,33 @@ class PatchState:
                 if em and em.group(1) in gr.ARC_SHAPES:
                     state.energy_name = em.group(1)
 
+        # Auto-detect divergence from library-generated blocks so manual edits are never wiped
+        gen_c_lines, _gen_prog, gen_cycle = state._render_generated_chords()
+        if c_block is not None and (not hdr or not c_voice_known or _norm_scd(c_block) != _norm_scd("\n".join(gen_c_lines))):
+            state.custom_chords_block = c_block
+
+        gen_m_lines, _gen_pat, _gen_oct = state._render_generated_motif()
+        if m_block is not None and (not hdr or not m_voice_known or _norm_scd(m_block) != _norm_scd("\n".join(gen_m_lines))):
+            state.custom_motif_block = m_block
+
+        gen_b_line, gen_a_line = state._render_generated_macro(gen_cycle)
+        if b_block is not None and _norm_scd(b_block) != _norm_scd(gen_b_line):
+            state.custom_blocks_block = b_block
+        if a_block is not None and _norm_scd(a_block) != _norm_scd(gen_a_line):
+            state.custom_arc_block = a_block
+
+        # Preserve any unrecognized non-comment code lines verbatim
+        extra: list[str] = []
+        for i, line in enumerate(raw_lines):
+            if i in consumed_lines:
+                continue
+            stripped = line.strip()
+            if not stripped or stripped.startswith("//"):
+                continue
+            extra.append(line)
+        state.custom_extra_lines = extra
+
+        state._init_slots_from_layers()
         state.dirty = False
         return state
 
@@ -691,10 +778,12 @@ class PatchState:
 
     def cycle_blocks_arc(self, delta: int) -> None:
         self.arc_name = _cycle_tuple(ARC_NAMES, self.arc_name, delta)
+        self.custom_blocks_block = None
         self.dirty = True
 
     def cycle_energy_arc(self, delta: int) -> None:
         self.energy_name = _cycle_tuple(ENERGY_NAMES, self.energy_name, delta)
+        self.custom_arc_block = None
         self.dirty = True
 
     def adjust_space_mix(self, delta: float) -> None:
@@ -761,95 +850,157 @@ class PatchState:
             self.layers[layer_name].enabled = not self.layers[layer_name].enabled
             self.dirty = True
 
-    # --- Rendering to SuperCollider .scd ---
+    def cycle_slot_layer(self, slot_idx: int, delta: int) -> None:
+        if not (0 <= slot_idx < len(self.texture_slots)):
+            return
+        cur = self.texture_slots[slot_idx]
+        other_used = {
+            ln for i, ln in enumerate(self.texture_slots) if i != slot_idx and ln is not None
+        }
+        candidates: list[str | None] = [None] + [ln for ln in LAYER_NAMES if ln not in other_used]
+        try:
+            pos = candidates.index(cur)
+        except ValueError:
+            pos = 0
+        nxt = candidates[(pos + delta) % len(candidates)]
+        if cur is not None and cur in self.layers:
+            self.layers[cur].enabled = False
+        self.texture_slots[slot_idx] = nxt
+        if nxt is not None and nxt in self.layers:
+            self.layers[nxt].enabled = True
+            if self.layers[nxt].base_level <= 0.0:
+                self.layers[nxt].base_level = 0.20
+        self.dirty = True
 
-    def to_scd(self) -> str:
+    def adjust_slot_level(self, slot_idx: int, delta: float) -> None:
+        if not (0 <= slot_idx < len(self.texture_slots)):
+            return
+        ln = self.texture_slots[slot_idx]
+        if ln is None or ln not in self.layers:
+            return
+        ls = self.layers[ln]
+        ls.base_level = round(max(0.0, min(1.0, ls.base_level + delta)), 2)
+        ls.enabled = ls.base_level > 0.0
+        self.dirty = True
+
+    def toggle_slot(self, slot_idx: int) -> None:
+        if not (0 <= slot_idx < len(self.texture_slots)):
+            return
+        ln = self.texture_slots[slot_idx]
+        if ln is None:
+            self.cycle_slot_layer(slot_idx, 1)
+            return
+        if ln in self.layers:
+            ls = self.layers[ln]
+            ls.enabled = not ls.enabled
+            if ls.enabled and ls.base_level <= 0.0:
+                ls.base_level = 0.20
+            self.dirty = True
+
+    def adjust_chord_level(self, delta: float) -> None:
+        self.chord_level = round(max(0.0, min(0.35, self.chord_level + delta)), 3)
+        self.chords_enabled = self.chord_level > 0.0
+        if self.custom_chords_block is not None and _LEVEL_RE.search(self.custom_chords_block):
+            self.custom_chords_block = _LEVEL_RE.sub(
+                lambda m: f"{m.group(1)}{gr.fmt(self.chord_level)}", self.custom_chords_block, count=1
+            )
+        self.dirty = True
+
+    def adjust_motif_level(self, delta: float) -> None:
+        self.motif_level = round(max(0.0, min(0.50, self.motif_level + delta)), 3)
+        self.motif_enabled = self.motif_level > 0.0
+        if self.custom_motif_block is not None and _LEVEL_RE.search(self.custom_motif_block):
+            self.custom_motif_block = _LEVEL_RE.sub(
+                lambda m: f"{m.group(1)}{gr.fmt(self.motif_level)}", self.custom_motif_block, count=1
+            )
+        self.dirty = True
+
+    # --- Rendering Helpers & .scd Serializer ---
+
+    def _render_generated_chords(self) -> tuple[list[str], str, int]:
         scale = gr.SCALES[self.scale_name]
-        semis, motif_octs = gr.BLOCK_ARCS[self.arc_name]
+        semis, _motif_octs = gr.BLOCK_ARCS[self.arc_name]
         min_semi = min(semis)
+        c_rng = random.Random(
+            f"{self.seed}:tui_chords:{self.scale_name}:{self.chord_prog_idx}:{self.chord_voice}:{self.chord_register}:{self.chord_cadence}"
+        )
+        prog_name, prog_str, cdurs_str, chord_cycle_beats, c_attack, c_release = gr.build_chords(
+            c_rng,
+            self.tonal_root_midi,
+            self.scale_name,
+            scale,
+            self.bpm,
+            min_semi,
+            self.chord_register,
+            self.chord_cadence,
+            self.chord_voice,
+            prog_index=self.chord_prog_idx,
+        )
+        fb_str = "true" if self.follow_bass else "false"
+        lines = [
+            "~chords.value(",
+            f"    progression: {prog_str},",
+            f"    durs: {cdurs_str},",
+            (
+                f"    level: {gr.fmt(self.chord_level)}, tone: {gr.fmt(self.chord_tone)}, "
+                f"attack: {gr.fmt(c_attack, 2 if c_attack < 0.1 else 1)}, "
+                f"release: {gr.fmt(c_release, 1)}, followBass: {fb_str}, voice: \\{self.chord_voice}"
+            ),
+            ");",
+        ]
+        return lines, prog_name, chord_cycle_beats
+
+    def _render_generated_motif(self) -> tuple[list[str], str, int]:
+        scale = gr.SCALES[self.scale_name]
+        _semis, motif_octs = gr.BLOCK_ARCS[self.arc_name]
         min_motif_oct = min(motif_octs)
+        self._ensure_valid_motif_pattern()
+        if self.motif_style == "arp":
+            pat_names = [p[0] for p in gr.ARP_PATTERNS]
+            pat_idx = pat_names.index(self.motif_pat_name)
+        else:
+            avail_m = (
+                tuple(p for p in gr.MOTIF_PATTERNS if not p[3])
+                if self.scale_name == "phrygian"
+                else gr.MOTIF_PATTERNS
+            )
+            pat_names = [p[0] for p in avail_m]
+            pat_idx = pat_names.index(self.motif_pat_name)
+
+        m_rng = random.Random(
+            f"{self.seed}:tui_motif:{self.scale_name}:{self.motif_style}:{pat_idx}:{self.motif_voice}"
+        )
+        pat_name, notes_str, mdurs_str, motif_voice_out, m_release, _m_style, motif_oct_shift = gr.build_motif(
+            m_rng,
+            self.tonal_root_midi,
+            self.scale_name,
+            scale,
+            self.bpm,
+            self.motif_style,
+            self.chord_voice,
+            self.mood,
+            min_motif_oct,
+            pat_index=pat_idx,
+            voice_override=self.motif_voice,
+        )
+        fc_str = "true" if self.follow_chords else "false"
+        lines = [
+            "~motif.value(",
+            f"    notes: {notes_str},",
+            f"    durs: {mdurs_str},",
+            (
+                f"    voice: {motif_voice_out}, release: {gr.fmt(m_release, 1)}, "
+                f"level: {gr.fmt(self.motif_level)}, tone: {gr.fmt(self.motif_tone)}, "
+                f"panSpread: {gr.fmt(self.motif_pan)}, followChords: {fc_str}"
+            ),
+            ");",
+        ]
+        return lines, pat_name, motif_oct_shift
+
+    def _render_generated_macro(self, chord_cycle_beats: int) -> tuple[str, str]:
+        semis, motif_octs = gr.BLOCK_ARCS[self.arc_name]
         energy_vals, arc_glide = gr.ARC_SHAPES[self.energy_name]
         shift_layers = "true" if any(s != 0 for s in semis) else "false"
-        tonal_root_midi = self.tonal_root_midi
-
-        # Chords
-        if self.custom_chords_block is not None:
-            chords_lines = self.custom_chords_block.splitlines()
-            prog_name = "custom"
-            chord_cycle_beats = 16
-        else:
-            c_rng = random.Random(f"{self.seed}:tui_chords:{self.scale_name}:{self.chord_prog_idx}:{self.chord_voice}:{self.chord_register}:{self.chord_cadence}")
-            prog_name, prog_str, cdurs_str, chord_cycle_beats, c_attack, c_release = gr.build_chords(
-                c_rng,
-                tonal_root_midi,
-                self.scale_name,
-                scale,
-                self.bpm,
-                min_semi,
-                self.chord_register,
-                self.chord_cadence,
-                self.chord_voice,
-                prog_index=self.chord_prog_idx,
-            )
-            fb_str = "true" if self.follow_bass else "false"
-            chords_lines = [
-                "~chords.value(",
-                f"    progression: {prog_str},",
-                f"    durs: {cdurs_str},",
-                (
-                    f"    level: {gr.fmt(self.chord_level)}, tone: {gr.fmt(self.chord_tone)}, "
-                    f"attack: {gr.fmt(c_attack, 2 if c_attack < 0.1 else 1)}, "
-                    f"release: {gr.fmt(c_release, 1)}, followBass: {fb_str}, voice: \\{self.chord_voice}"
-                ),
-                ");",
-            ]
-
-        # Motif / Arp
-        if self.custom_motif_block is not None:
-            motif_lines = self.custom_motif_block.splitlines()
-            pat_name = "custom"
-            motif_oct_shift = 2
-        else:
-            self._ensure_valid_motif_pattern()
-            if self.motif_style == "arp":
-                pat_names = [p[0] for p in gr.ARP_PATTERNS]
-                pat_idx = pat_names.index(self.motif_pat_name)
-            else:
-                avail_m = (
-                    tuple(p for p in gr.MOTIF_PATTERNS if not p[3])
-                    if self.scale_name == "phrygian"
-                    else gr.MOTIF_PATTERNS
-                )
-                pat_names = [p[0] for p in avail_m]
-                pat_idx = pat_names.index(self.motif_pat_name)
-
-            m_rng = random.Random(f"{self.seed}:tui_motif:{self.scale_name}:{self.motif_style}:{pat_idx}:{self.motif_voice}")
-            pat_name, notes_str, mdurs_str, motif_voice_out, m_release, _m_style, motif_oct_shift = gr.build_motif(
-                m_rng,
-                tonal_root_midi,
-                self.scale_name,
-                scale,
-                self.bpm,
-                self.motif_style,
-                self.chord_voice,
-                self.mood,
-                min_motif_oct,
-                pat_index=pat_idx,
-                voice_override=self.motif_voice,
-            )
-            fc_str = "true" if self.follow_chords else "false"
-            motif_lines = [
-                "~motif.value(",
-                f"    notes: {notes_str},",
-                f"    durs: {mdurs_str},",
-                (
-                    f"    voice: {motif_voice_out}, release: {gr.fmt(m_release, 1)}, "
-                    f"level: {gr.fmt(self.motif_level)}, tone: {gr.fmt(self.motif_tone)}, "
-                    f"panSpread: {gr.fmt(self.motif_pan)}, followChords: {fc_str}"
-                ),
-                ");",
-            ]
-
         if self.chords_enabled:
             block_beats = max(8, chord_cycle_beats)
             while (block_beats * 60.0 / self.bpm) < 16.0:
@@ -858,10 +1009,80 @@ class PatchState:
             block_beats = 24
             while (block_beats * 60.0 / self.bpm) < 16.0:
                 block_beats += 8
-
         semis_str = "[" + ", ".join(str(x) for x in semis) + "]"
         octs_str = "[" + ", ".join(str(x) for x in motif_octs) + "]"
         energy_str = "[" + ", ".join(gr.fmt(e) for e in energy_vals) + "]"
+        blocks_line = (
+            f"~blocks.value(semis: {semis_str}, motifOcts: {octs_str}, "
+            f"blockBeats: {block_beats}, shiftLayers: {shift_layers});"
+        )
+        arc_line = f"~arc.value(energy: {energy_str}, glide: {gr.fmt(arc_glide, 1)});"
+        return blocks_line, arc_line
+
+    def full_loop_seconds(self) -> int:
+        if self.custom_chords_block is not None:
+            chord_cycle_beats = 16
+        else:
+            _lines, _prog, chord_cycle_beats = self._render_generated_chords()
+
+        if self.custom_blocks_block is not None:
+            bm = re.search(r"\bblockBeats\s*:\s*([0-9]+(?:\.[0-9]+)?)", self.custom_blocks_block)
+            block_beats = float(bm.group(1)) if bm else 16.0
+            sm = re.search(r"\bsemis\s*:\s*\[([^\]]*)\]", self.custom_blocks_block)
+            len_semis = len([x for x in sm.group(1).split(",") if x.strip()]) if sm else 1
+        else:
+            semis, _octs = gr.BLOCK_ARCS[self.arc_name]
+            len_semis = len(semis)
+            if self.chords_enabled:
+                block_beats = max(8, chord_cycle_beats)
+                while (block_beats * 60.0 / self.bpm) < 16.0:
+                    block_beats += max(8, chord_cycle_beats)
+            else:
+                block_beats = 24
+                while (block_beats * 60.0 / self.bpm) < 16.0:
+                    block_beats += 8
+
+        if self.custom_arc_block is not None:
+            em = re.search(r"\benergy\s*:\s*\[([^\]]*)\]", self.custom_arc_block)
+            len_energy = len([x for x in em.group(1).split(",") if x.strip()]) if em else 1
+        else:
+            len_energy = len(gr.ARC_SHAPES[self.energy_name][0])
+
+        block_count = max(len_semis, len_energy, 1)
+        secs = block_count * block_beats * 60.0 / max(36, self.bpm)
+        return max(4, min(3600, int(round(secs))))
+
+    def to_scd(self, muted: bool = False) -> str:
+        scale = gr.SCALES[self.scale_name]
+        tonal_root_midi = self.tonal_root_midi
+
+        # Chords
+        if self.custom_chords_block is not None:
+            chords_lines = self.custom_chords_block.splitlines()
+            prog_name = "custom"
+            chord_cycle_beats = 16
+        else:
+            chords_lines, prog_name, chord_cycle_beats = self._render_generated_chords()
+
+        # Motif / Arp
+        if self.custom_motif_block is not None:
+            motif_lines = self.custom_motif_block.splitlines()
+            pat_name = "custom"
+            motif_oct_shift = 2
+        else:
+            motif_lines, pat_name, motif_oct_shift = self._render_generated_motif()
+
+        gen_blocks_line, gen_arc_line = self._render_generated_macro(chord_cycle_beats)
+        blocks_lines = (
+            self.custom_blocks_block.splitlines()
+            if self.custom_blocks_block is not None
+            else [gen_blocks_line]
+        )
+        arc_lines = (
+            self.custom_arc_block.splitlines()
+            if self.custom_arc_block is not None
+            else [gen_arc_line]
+        )
 
         scale_ref = " ".join(
             f"{gr.scale_note(tonal_root_midi, scale, deg, octave_shift=motif_oct_shift)}"
@@ -878,8 +1099,8 @@ class PatchState:
             detail_parts.append(f"pattern: {pat_name} (\\{self.motif_voice})")
         else:
             detail_parts.append(f"pattern: off ({pat_name} ready below)")
-        detail_parts.append(f"blocks: {self.arc_name}")
-        detail_parts.append(f"arc: {self.energy_name}")
+        detail_parts.append(f"blocks: {'custom' if self.custom_blocks_block is not None else self.arc_name}")
+        detail_parts.append(f"arc: {'custom' if self.custom_arc_block is not None else self.energy_name}")
 
         header = [
             f"// Random Space Preset — seed: {self.seed} | mood: {self.mood} | key: {self.root_name} {self.scale_name} | bpm: {self.bpm}",
@@ -891,14 +1112,11 @@ class PatchState:
             (
                 f"~space.value("
                 f"size: {gr.fmt(self.space_size)}, damp: {gr.fmt(self.space_damp)}, "
-                f"mix: {gr.fmt(self.space_mix)}, width: {gr.fmt(self.space_width)});"
+                f"mix: {gr.fmt(self.space_mix)}, width: {gr.fmt(self.space_width)}"
+                f"{', level: 0.0' if muted else ''});"
             ),
             f"~bpm.value({self.bpm});",
-            (
-                f"~blocks.value(semis: {semis_str}, motifOcts: {octs_str}, "
-                f"blockBeats: {block_beats}, shiftLayers: {shift_layers});"
-            ),
-            f"~arc.value(energy: {energy_str}, glide: {gr.fmt(arc_glide, 1)});",
+        ] + blocks_lines + arc_lines + [
             "",
             "// --- Texture Layers (knobs 0.0..1.0; toggle // to mute/unmute) ---",
         ]
@@ -921,4 +1139,8 @@ class PatchState:
         else:
             seq_lines.extend("// " + line for line in motif_lines)
 
-        return "\n".join(header + layer_lines + ["", "// --- Harmony & Motif ---"] + seq_lines + [""])
+        out_lines = header + layer_lines + ["", "// --- Harmony & Motif ---"] + seq_lines
+        if self.custom_extra_lines:
+            out_lines.extend(["", "// --- Custom Code ---"] + self.custom_extra_lines)
+        out_lines.append("")
+        return "\n".join(out_lines)

@@ -3,7 +3,7 @@ set -euo pipefail
 
 # Launch the interactive Space Studio TUI with live crossfading audio.
 # Usage:
-#   ./tui.sh                        # Start on a fresh random seed
+#   ./tui.sh                        # Resume last autosaved session (or fresh random seed)
 #   ./tui.sh 4242                   # Start on deterministic seed 4242
 #   ./tui.sh --mood dark            # Start on a specific mood
 #   ./tui.sh presets/deep_void.scd  # Start from an existing preset file
@@ -14,7 +14,9 @@ source "$SCRIPT_DIR/space/lib_audio.sh"
 
 SEED=""
 MOOD="auto"
+MOOD_EXPLICIT=0
 LOAD_FILE=""
+SESSION_FILE="$SCRIPT_DIR/.tui_session.scd"
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -24,6 +26,7 @@ while [[ $# -gt 0 ]]; do
                 exit 1
             fi
             MOOD="$2"
+            MOOD_EXPLICIT=1
             shift 2
             ;;
         -h|--help)
@@ -54,10 +57,14 @@ TUI_DIR="$TMP_BASE/space_tui_$$"
 mkdir -p "$TUI_DIR"
 LIVE_PATCH="$TUI_DIR/live.scd"
 ENGINE_LOG="$TUI_DIR/engine.log"
+RENDER_REQ="$TUI_DIR/render_req.txt"
+CTRL_REQ="$TUI_DIR/ctrl_req.txt"
 
 SC_PID=""
 
 export SPACE_PATCH="$LIVE_PATCH"
+export SPACE_RENDER_REQ="$RENDER_REQ"
+export SPACE_CTRL_REQ="$CTRL_REQ"
 
 cleanup() {
     audio_stop_sc "$SC_PID"
@@ -67,6 +74,11 @@ cleanup() {
 trap cleanup INT TERM EXIT
 
 # Generate initial patch before booting audio engine so it loads cleanly on startup
+if [[ -z "$LOAD_FILE" && -z "$SEED" && "$MOOD_EXPLICIT" -eq 0 && -s "$SESSION_FILE" ]]; then
+    LOAD_FILE="$SESSION_FILE"
+    echo "Resuming last session (.tui_session.scd)..."
+fi
+
 INIT_ARGS=()
 if [[ -n "$LOAD_FILE" ]]; then
     INIT_ARGS+=(--load "$LOAD_FILE")
@@ -113,4 +125,8 @@ python3 "$SCRIPT_DIR/space/tui.py" \
     --engine-log "$ENGINE_LOG" \
     --presets-dir "$SCRIPT_DIR/presets" \
     --patch-file "$SCRIPT_DIR/patch.scd" \
+    --session-file "$SESSION_FILE" \
+    --render-req "$RENDER_REQ" \
+    --ctrl-req "$CTRL_REQ" \
+    --recordings-dir "$SCRIPT_DIR/recordings" \
     "${INIT_ARGS[@]}"

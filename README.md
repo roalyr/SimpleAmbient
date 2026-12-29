@@ -13,12 +13,12 @@ cd ~/audio-as-code
 
 On Termux, if `./install.sh` reports `bad interpreter`, run `bash install.sh` (or enable `termux-exec`).
 
-## The 3-Command Workflow
+## Workflow
 
 ```bash
 cd ~/audio-as-code
 
-./tui.sh                          # Full-screen live studio TUI (Up/Dn field, Lt/Rt cycle, r=rand, l=load, s=save)
+./tui.sh                          # Full-screen live studio TUI (Up/Dn field, Lt/Rt adjust, r=rand, l=load, s=save)
 ./tui.sh presets/deep_void.scd    # Open a preset directly in the live studio TUI
 ./edit.sh                         # Open patch.scd with live audio — save to crossfade
 ./play.sh presets/deep_void.scd   # Just listen (or hot-reload on save; Ctrl+C to stop)

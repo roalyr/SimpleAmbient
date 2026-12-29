@@ -3,12 +3,18 @@
 
 Controls:
   Up / Down (j/k)         Select field
-  Left / Right ([ - / ] +) Cycle variants / adjust value / toggle
-  Space / Enter           Toggle ON/OFF or step forward
+  Left / Right            Adjust value / pick slot texture
+  + / -  ([ / ])          Adjust slot volume / fine step
+  Space                   Pause / resume playback
+  .                       Restart from beginning of loop
+  Tab                     Jump to next macro block
+  Enter                   Toggle ON/OFF or step forward
   r                       Randomize new seed
-  p / Backspace           Previous state in history
+  m                       Mute / unmute whole app
+  p / Backspace           Back to previous state in history
   l                       Load preset (modal browser)
   s                       Save preset (modal filename prompt)
+  w                       Render WAV to recordings/
   e                       Edit live patch in $EDITOR / nano
   q                       Quit
 """
@@ -19,9 +25,11 @@ import argparse
 import curses
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
+import textwrap
 import time
 from typing import Callable
 
@@ -30,6 +38,7 @@ if _SPACE_DIR not in sys.path:
     sys.path.insert(0, _SPACE_DIR)
 
 import generate_random as gr  # noqa: E402
+import library as lib  # noqa: E402
 import tui_state as ts  # noqa: E402
 
 
@@ -37,15 +46,79 @@ DEBOUNCE_SEC = 0.18
 
 FOOTER_KEY_ITEMS: tuple[str, ...] = (
     "[Up/Dn] Field",
-    "[Lt/Rt] Cycle",
-    "[Space] Toggle",
+    "[Lt/Rt] Adjust",
+    "[+/-] Vol",
+    "[Space] Pause",
+    "[.] Restart",
+    "[Tab] Next Blk",
+    "[Enter] Toggle",
+    "[m] Mute",
     "[r] Rand",
-    "[p] Prev",
+    "[p] Back",
     "[l] Load",
     "[s] Save",
+    "[w] Render",
     "[e] Edit",
     "[q] Quit",
 )
+
+_TELEM_STATE_RE = re.compile(
+    r"SPACE_STATE:\s*block=(\d+/\d+)\s+semi=(-?\d+)\s+oct=(-?\d+)\s+energy=([0-9.]+)"
+)
+_TELEM_CHORD_RE = re.compile(r"SPACE_CHORD:\s*(\d+/\d+)")
+
+_SPARK_CHARS = "▁▂▃▄▅▆▇█"
+
+
+def _render_pattern_sparkline(style: str, pat_name: str, is_custom: bool) -> str:
+    if is_custom:
+        return "Pattern: (custom sequence — press [e] to edit)"
+    table = lib.ARP_PATTERNS if style == "arp" else lib.MOTIF_PATTERNS
+    for entry in table:
+        if entry[0] == pat_name:
+            slots = entry[1]
+            chars = [
+                "·" if s is None else _SPARK_CHARS[max(0, min(len(_SPARK_CHARS) - 1, s))]
+                for s in slots
+            ]
+            return f"Pattern: {''.join(chars)}  ({_humanize_id(pat_name)})"
+    return f"Pattern: {_humanize_id(pat_name)}"
+
+_ROMAN_TOKENS: set[str] = {
+    "i", "ii", "iii", "iv", "v", "vi", "vii",
+    "I", "II", "III", "IV", "V", "VI", "VII",
+    "bII", "bIII", "bVI", "bVII",
+}
+
+
+def _humanize_id(name: str) -> str:
+    return " ".join(part.title() for part in name.split("_") if part)
+
+
+def _format_progression(name: str) -> str:
+    parts = [p for p in name.split("_") if p]
+    if not parts:
+        return name
+    prefix: list[str] = []
+    roman: list[str] = []
+    suffix: list[str] = []
+    state = "prefix"
+    for p in parts:
+        if p in _ROMAN_TOKENS:
+            state = "roman"
+            roman.append(p)
+        elif state == "prefix":
+            prefix.append("Phrygian" if p == "phryg" else ("Mixo" if p == "mixo" else ("Lydian" if p == "lyd" else p.title())))
+        else:
+            suffix.append(p.title())
+    out = []
+    if prefix:
+        out.append(" ".join(prefix))
+    if roman:
+        out.append("-".join(roman))
+    if suffix:
+        out.append(" ".join(suffix))
+    return " ".join(out)
 
 
 def _wrap_tokens(
@@ -77,15 +150,29 @@ class Row:
         label: str,
         value_fn: Callable[[ts.PatchState], str] | None = None,
         adjust_fn: Callable[[ts.PatchState, int], None] | None = None,
+        secondary_adjust_fn: Callable[[ts.PatchState, int], None] | None = None,
+        toggle_fn: Callable[[ts.PatchState], None] | None = None,
         is_bool: bool = False,
         layer_name: str | None = None,
+        dim_fn: Callable[[ts.PatchState], bool] | None = None,
+        pushes_history: bool = False,
+        replaces_custom_fn: Callable[[ts.PatchState], str | None] | None = None,
+        hint: str = "",
+        hint_fn: Callable[[ts.PatchState], str] | None = None,
     ) -> None:
         self.kind = kind  # "header" or "field"
         self.label = label
         self.value_fn = value_fn
         self.adjust_fn = adjust_fn
+        self.secondary_adjust_fn = secondary_adjust_fn
+        self.toggle_fn = toggle_fn
         self.is_bool = is_bool
         self.layer_name = layer_name
+        self.dim_fn = dim_fn
+        self.pushes_history = pushes_history
+        self.replaces_custom_fn = replaces_custom_fn
+        self.hint = hint
+        self.hint_fn = hint_fn
 
 
 def _ascii_bar(val: float, max_val: float, width: int = 12) -> str:
@@ -99,126 +186,213 @@ def build_rows() -> list[Row]:
         Row("header", "SCENE"),
         Row(
             "field",
-            "Mood",
-            lambda s: f"{s.mood}",
+            "Mood Preset",
+            lambda s: s.mood.title(),
             lambda s, d: s.cycle_mood(d),
+            pushes_history=True,
+            hint="Full scene preset (resets knobs; press [p] to undo)",
         ),
         Row(
             "field",
-            "Mode",
-            lambda s: f"{s.scale_name}",
+            "Scale",
+            lambda s: lib.SCALE_LABELS.get(s.scale_name, _humanize_id(s.scale_name)),
             lambda s, d: s.cycle_scale(d),
+            replaces_custom_fn=lambda s: (
+                "chords/motif"
+                if (s.custom_chords_block is not None and s.custom_motif_block is not None)
+                else ("chords" if s.custom_chords_block is not None else ("motif" if s.custom_motif_block is not None else None))
+            ),
+            hint="Musical scale for chords, motifs & layers",
         ),
         Row(
             "field",
-            "Root Key",
-            lambda s: f"{s.root_name} ({gr.fmt(s.root_hz)} Hz)",
+            "Key",
+            lambda s: f"{s.root_name} ({round(s.root_hz)} Hz)",
             lambda s, d: s.cycle_key(d),
+            replaces_custom_fn=lambda s: (
+                "chords/motif"
+                if (s.custom_chords_block is not None and s.custom_motif_block is not None)
+                else ("chords" if s.custom_chords_block is not None else ("motif" if s.custom_motif_block is not None else None))
+            ),
+            hint="Root pitch of the whole scene",
         ),
         Row(
             "field",
-            "BPM",
-            lambda s: f"{s.bpm}",
-            lambda s, d: s.adjust_bpm(d),
+            "Tempo",
+            lambda s: f"{s.bpm} BPM",
+            lambda s, d: s.adjust_bpm(2 * d),
+            hint="Speed for chords & motifs (steps by 2 BPM)",
         ),
         Row(
             "field",
-            "Blocks Arc",
-            lambda s: f"{s.arc_name}",
+            "Key Shifts",
+            lambda s: ("Custom" if s.custom_blocks_block is not None else lib.BLOCK_ARC_LABELS.get(s.arc_name, _humanize_id(s.arc_name))),
             lambda s, d: s.cycle_blocks_arc(d),
+            replaces_custom_fn=lambda s: "blocks" if s.custom_blocks_block is not None else None,
+            hint="Transposes all pitched layers, chords & motif across long blocks",
         ),
         Row(
             "field",
-            "Energy Arc",
-            lambda s: f"{s.energy_name}",
+            "Dynamics",
+            lambda s: ("Custom" if s.custom_arc_block is not None else lib.ENERGY_ARC_LABELS.get(s.energy_name, _humanize_id(s.energy_name))),
             lambda s, d: s.cycle_energy_arc(d),
+            replaces_custom_fn=lambda s: "arc" if s.custom_arc_block is not None else None,
+            hint="Global arrangement tide: swells textures, chords, motif density & reverb",
         ),
         Row(
             "field",
-            "Reverb Mix",
+            "Reverb",
             lambda s: f"{int(round(s.space_mix * 100)):3d}%  {_ascii_bar(s.space_mix, 1.0, 10)}",
             lambda s, d: s.adjust_space_mix(0.05 * d),
+            hint="Master reverb wet/dry mix",
         ),
         Row("header", "CHORDS"),
         Row(
             "field",
-            "Chords",
-            lambda s: "ON" if s.chords_enabled else "OFF (muted)",
+            "Enabled",
+            lambda s: "ON" if s.chords_enabled else "OFF",
             lambda s, _d: s.toggle_chords(),
             is_bool=True,
+            hint="Toggle chord progression ON/OFF",
         ),
         Row(
             "field",
-            "Chord Pattern",
-            lambda s: ("custom" if s.custom_chords_block else s.chord_prog_name),
+            "Level",
+            lambda s: (
+                "OFF"
+                if (not s.chords_enabled or s.chord_level <= 0.0)
+                else f"{s.chord_level:.2f}  {_ascii_bar(s.chord_level, 0.35, 10)}"
+            ),
+            lambda s, d: s.adjust_chord_level(0.01 * d),
+            dim_fn=lambda s: not s.chords_enabled,
+            hint="Chord section level (0.00..0.35)",
+        ),
+        Row(
+            "field",
+            "Progression",
+            lambda s: ("Custom" if s.custom_chords_block else _format_progression(s.chord_prog_name)),
             lambda s, d: s.cycle_chord_pattern(d),
+            dim_fn=lambda s: not s.chords_enabled,
+            replaces_custom_fn=lambda s: "chords" if s.custom_chords_block is not None else None,
+            hint="Chord sequence (adjusting turns Chords ON)",
         ),
         Row(
             "field",
-            "Chord Voice",
-            lambda s: f"\\{s.chord_voice}",
+            "Voice",
+            lambda s: s.chord_voice.title(),
             lambda s, d: s.cycle_chord_voice(d),
+            dim_fn=lambda s: not s.chords_enabled,
+            replaces_custom_fn=lambda s: "chords" if s.custom_chords_block is not None else None,
+            hint="Instrument sound for chords",
         ),
         Row(
             "field",
-            "Chord Register",
-            lambda s: f"{s.chord_register}",
+            "Range",
+            lambda s: lib.REGISTER_LABELS.get(s.chord_register, s.chord_register),
             lambda s, d: s.cycle_chord_register(d),
+            dim_fn=lambda s: not s.chords_enabled,
+            replaces_custom_fn=lambda s: "chords" if s.custom_chords_block is not None else None,
+            hint="Chord pitch register (Low / Mid / High)",
         ),
         Row(
             "field",
-            "Chord Cadence",
-            lambda s: f"{s.chord_cadence}",
+            "Pace",
+            lambda s: lib.CADENCE_LABELS.get(s.chord_cadence, s.chord_cadence),
             lambda s, d: s.cycle_chord_cadence(d),
+            dim_fn=lambda s: not s.chords_enabled,
+            replaces_custom_fn=lambda s: "chords" if s.custom_chords_block is not None else None,
+            hint="How fast chords change (Fast / Medium / Slow)",
         ),
         Row("header", "MOTIF / ARP"),
         Row(
             "field",
-            "Motif / Arp",
-            lambda s: "ON" if s.motif_enabled else "OFF (muted)",
+            "Enabled",
+            lambda s: "ON" if s.motif_enabled else "OFF",
             lambda s, _d: s.toggle_motif(),
             is_bool=True,
+            hint="Toggle melody/arpeggio layer ON/OFF",
         ),
         Row(
             "field",
-            "Motif Pattern",
+            "Level",
             lambda s: (
-                "custom"
+                "OFF"
+                if (not s.motif_enabled or s.motif_level <= 0.0)
+                else f"{s.motif_level:.2f}  {_ascii_bar(s.motif_level, 0.50, 10)}"
+            ),
+            lambda s, d: s.adjust_motif_level(0.01 * d),
+            dim_fn=lambda s: not s.motif_enabled,
+            hint="Motif/arp section level (0.00..0.50)",
+        ),
+        Row(
+            "field",
+            "Pattern",
+            lambda s: (
+                "Custom"
                 if s.custom_motif_block
-                else f"{s.motif_pat_name} [{s.motif_style}]"
+                else f"{_humanize_id(s.motif_pat_name)} ({s.motif_style})"
             ),
             lambda s, d: s.cycle_motif_pattern(d),
+            dim_fn=lambda s: not s.motif_enabled,
+            replaces_custom_fn=lambda s: "motif" if s.custom_motif_block is not None else None,
+            hint_fn=lambda s: _render_pattern_sparkline(
+                s.motif_style, s.motif_pat_name, bool(s.custom_motif_block)
+            ),
         ),
         Row(
             "field",
-            "Motif Voice",
-            lambda s: f"\\{s.motif_voice}",
+            "Voice",
+            lambda s: s.motif_voice.title(),
             lambda s, d: s.cycle_motif_voice(d),
+            dim_fn=lambda s: not s.motif_enabled,
+            replaces_custom_fn=lambda s: "motif" if s.custom_motif_block is not None else None,
+            hint="Instrument sound for motif/arp",
         ),
-        Row("header", "TEXTURES"),
+        Row(
+            "header",
+            "TEXTURES",
+            value_fn=lambda s: (
+                f"TEXTURES (+{s.extra_active_layers_count} extra)"
+                if s.extra_active_layers_count > 0
+                else "TEXTURES"
+            ),
+        ),
         Row(
             "field",
-            "Texture Master",
+            "Texture Vol",
             lambda s: f"{int(round(s.texture_master_vol * 100)):3d}%  {_ascii_bar(s.texture_master_vol, 1.5, 12)}",
             lambda s, d: s.adjust_texture_master_vol(0.05 * d),
+            hint="Master volume multiplier for all active textures",
         ),
     ]
 
-    for lname, band in ts.ALL_LAYERS:
-        def _val(s: ts.PatchState, ln: str = lname) -> str:
-            ls = s.layers.get(ln)
-            if ls is None:
-                return "OFF"
-            eff = ls.effective_level(s.texture_master_vol)
-            if ls.enabled:
-                return f"ON   lvl {gr.fmt(eff)}"
-            return f"OFF  (base {gr.fmt(ls.base_level)})"
-
-        def _adj(s: ts.PatchState, _d: int, ln: str = lname) -> None:
-            s.toggle_layer(ln)
+    for idx in range(ts.NUM_TEXTURE_SLOTS):
+        def _slot_val(s: ts.PatchState, i: int = idx) -> str:
+            ln = s.texture_slots[i] if i < len(s.texture_slots) else None
+            if ln is None or ln not in s.layers:
+                return "OFF (empty)"
+            ls = s.layers[ln]
+            name = lib.LAYER_LABELS.get(ln, ln)
+            if ls.enabled and ls.base_level > 0.0:
+                return f"[{ls.band:3s}] {name:<10s} {ls.base_level:.2f}"
+            return f"[{ls.band:3s}] {name:<10s} OFF"
 
         rows.append(
-            Row("field", f"[{band:3s}] {lname}", _val, _adj, is_bool=True, layer_name=lname)
+            Row(
+                "field",
+                f"Slot {idx + 1}",
+                _slot_val,
+                lambda s, d, i=idx: s.cycle_slot_layer(i, d),
+                secondary_adjust_fn=lambda s, d, i=idx: s.adjust_slot_level(i, 0.05 * d),
+                toggle_fn=lambda s, i=idx: s.toggle_slot(i),
+                dim_fn=lambda s, i=idx: (
+                    i >= len(s.texture_slots)
+                    or s.texture_slots[i] is None
+                    or s.texture_slots[i] not in s.layers
+                    or not s.layers[s.texture_slots[i]].enabled
+                ),
+                hint="Left/Right: pick texture | +/-: volume (0.00..1.00) | Space: mute",
+            )
         )
 
     return rows
@@ -257,6 +431,11 @@ class SpaceTUI:
         presets_dir: Path,
         patch_file: Path,
         initial_state: ts.PatchState,
+        mood_filter: str = "auto",
+        session_file: Path | None = None,
+        render_req: Path | None = None,
+        ctrl_req: Path | None = None,
+        recordings_dir: Path | None = None,
     ) -> None:
         self.stdscr = stdscr
         self.live_patch = live_patch
@@ -264,6 +443,11 @@ class SpaceTUI:
         self.presets_dir = presets_dir
         self.patch_file = patch_file
         self.state = initial_state
+        self.mood_filter = mood_filter
+        self.session_file = session_file
+        self.render_req = render_req
+        self.ctrl_req = ctrl_req
+        self.recordings_dir = recordings_dir or (presets_dir.parent / "recordings")
         self.history: list[ts.PatchState] = []
 
         self.rows = build_rows()
@@ -273,7 +457,19 @@ class SpaceTUI:
 
         self.pending_write = False
         self.write_at = 0.0
-        self.status_msg = "Ready. Use Up/Down to select, Left/Right to cycle."
+        self.muted = False
+        self.paused = False
+        self.loop_block = ""
+        self.loop_semi = "0"
+        self.loop_oct = "0"
+        self.loop_energy: float | None = None
+        self.loop_chord = ""
+        self.rec_active = False
+        self.rec_end_at = 0.0
+        self.rec_total_sec = 0.0
+        self.rec_out_name = ""
+        self.last_telem_poll = 0.0
+        self.status_msg = "Ready. Up/Down selects, Left/Right adjusts."
         self.status_until = 0.0
 
         self.has_colors = False
@@ -309,20 +505,49 @@ class SpaceTUI:
         self.status_until = time.monotonic() + duration
 
     def _write_live_now(self) -> None:
-        content = self.state.to_scd()
+        live_content = self.state.to_scd(muted=self.muted)
         self.live_patch.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.live_patch.with_suffix(".scd.tmp")
-        tmp.write_text(content, encoding="utf-8")
+        tmp.write_text(live_content, encoding="utf-8")
         os.replace(tmp, self.live_patch)
+        if self.session_file is not None:
+            try:
+                session_content = self.state.to_scd(muted=False)
+                self.session_file.parent.mkdir(parents=True, exist_ok=True)
+                stmp = self.session_file.with_suffix(".scd.tmp")
+                stmp.write_text(session_content, encoding="utf-8")
+                os.replace(stmp, self.session_file)
+            except OSError:
+                pass
         self.pending_write = False
 
     def _schedule_write(self) -> None:
         self.pending_write = True
         self.write_at = time.monotonic() + DEBOUNCE_SEC
 
+    def _send_ctrl(self, cmd: str) -> bool:
+        if self.ctrl_req is None:
+            return False
+        try:
+            self.ctrl_req.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self.ctrl_req.with_suffix(".tmp")
+            tmp.write_text(f"{cmd}\n", encoding="utf-8")
+            os.replace(tmp, self.ctrl_req)
+            return True
+        except OSError:
+            return False
+
     def _engine_status(self) -> tuple[str, int]:
+        if self.rec_active:
+            rem = max(0, int(round(self.rec_end_at - time.monotonic())))
+            elapsed = max(0, int(round(self.rec_total_sec)) - rem)
+            return f"REC {elapsed}/{int(round(self.rec_total_sec))}s", self._attr(5, curses.A_BOLD)
         if self.pending_write:
-            return "CROSSFADING", self._attr(4, curses.A_BOLD)
+            return "SYNCING", self._attr(4, curses.A_BOLD)
+        if self.paused:
+            return "PAUSED", self._attr(4, curses.A_BOLD)
+        if self.muted:
+            return "MUTED", self._attr(5, curses.A_BOLD)
         if self.engine_log is None or not self.engine_log.exists():
             return "LIVE", self._attr(3, curses.A_BOLD)
         try:
@@ -336,6 +561,52 @@ class SpaceTUI:
             if err_idx > ok_idx:
                 return "PATCH ERR", self._attr(5, curses.A_BOLD)
         return "LIVE", self._attr(3, curses.A_BOLD)
+
+    def _poll_telemetry(self) -> bool:
+        if self.engine_log is None or not self.engine_log.exists():
+            return self.rec_active
+        try:
+            tail = self.engine_log.read_text(encoding="utf-8", errors="replace")[-4096:]
+        except OSError:
+            return self.rec_active
+
+        changed = self.rec_active
+        # Recording completion check (scan full tail so patch reloads don't hide it)
+        if self.rec_active:
+            done_idx = tail.rfind("SPACE_REC_DONE:")
+            start_idx = tail.rfind("SPACE_REC_START:")
+            if done_idx > start_idx and done_idx != -1:
+                self.rec_active = False
+                self.set_status(f"Rendered -> recordings/{self.rec_out_name}", 5.0)
+                changed = True
+
+        # Only parse loop positions emitted after the most recent patch load
+        load_idx = tail.rfind("SPACE_PATCH_LOADED")
+        recent = tail[load_idx:] if load_idx != -1 else tail
+
+        old = (self.loop_block, self.loop_semi, self.loop_oct, self.loop_energy, self.loop_chord)
+        state_matches = _TELEM_STATE_RE.findall(recent)
+        if state_matches:
+            blk, semi, oct_v, eng = state_matches[-1]
+            self.loop_block = blk
+            self.loop_semi = semi
+            self.loop_oct = oct_v
+            try:
+                self.loop_energy = float(eng)
+            except ValueError:
+                pass
+        else:
+            self.loop_block = ""
+            self.loop_energy = None
+
+        chord_matches = _TELEM_CHORD_RE.findall(recent)
+        if chord_matches and self.state.chords_enabled:
+            self.loop_chord = chord_matches[-1]
+        else:
+            self.loop_chord = ""
+
+        new = (self.loop_block, self.loop_semi, self.loop_oct, self.loop_energy, self.loop_chord)
+        return changed or (new != old)
 
     def _push_history(self) -> None:
         self.history.append(self.state.clone())
@@ -359,7 +630,7 @@ class SpaceTUI:
             self.stdscr.refresh()
             return
 
-        # Header (2 lines)
+        # Header (3 lines: title + live loop bar + divider)
         status_label, status_attr = self._engine_status()
         dirty = "*" if self.state.dirty else ""
         active_cnt = (
@@ -368,27 +639,57 @@ class SpaceTUI:
             + (1 if self.state.motif_enabled else 0)
         )
         total_cnt = len(ts.LAYER_NAMES) + 2
-        active_tag = "ALL MUTED" if active_cnt == 0 else f"Active: {active_cnt}/{total_cnt}"
-        title = f" SPACE STUDIO TUI  |  {self.state.source}{dirty} "
-        summary = f" {self.state.mood} | {self.state.root_name} {self.state.scale_name} | {self.state.bpm} BPM | {active_tag} "
+        active_tag = "ALL MUTED" if active_cnt == 0 else f"Active {active_cnt}/{total_cnt}"
+        title = f" SPACE STUDIO  |  {self.state.source}{dirty}  ({active_tag}) "
         safe_addstr(self.stdscr, 0, 0, title, self._attr(1, curses.A_BOLD))
         st_x = max(0, max_x - len(status_label) - 2)
         if st_x > len(title) + 1:
             safe_addstr(self.stdscr, 0, st_x, status_label, status_attr)
-        safe_addstr(self.stdscr, 1, 0, summary, curses.A_DIM)
+
+        loop_parts: list[str] = []
+        if self.loop_block:
+            try:
+                semi_i = int(self.loop_semi)
+                shift_tag = f" ({semi_i:+d}st)" if semi_i != 0 else ""
+            except ValueError:
+                shift_tag = ""
+            loop_parts.append(f"Block {self.loop_block}{shift_tag}")
+        if self.loop_energy is not None:
+            loop_parts.append(f"Dyn {int(round(self.loop_energy * 100))}%")
+        if self.loop_chord and self.state.chords_enabled:
+            loop_parts.append(f"Chord {self.loop_chord}")
+        loop_line = " Loop: " + ("  |  ".join(loop_parts) if loop_parts else "starting...")
+        safe_addstr(self.stdscr, 1, 0, loop_line, self._attr(1) | curses.A_DIM)
         safe_addstr(self.stdscr, 2, 0, "-" * (max_x - 1), self._attr(1))
 
         # Body & wrapped footer sizing
         body_top = 3
+        cur_row_idx = self.selectable[self.sel_pos]
+        cur_row = self.rows[cur_row_idx]
+        now = time.monotonic()
+        if now < self.status_until:
+            msg = self.status_msg
+            msg_attr = 0
+        elif self.pending_write:
+            msg = "Syncing audio..."
+            msg_attr = self._attr(4)
+        else:
+            msg = (cur_row.hint_fn(self.state) if cur_row.hint_fn else cur_row.hint) or self.status_msg
+            msg_attr = 0
+
+        msg_lines = textwrap.wrap(msg, width=max(1, max_x - 3)) or [""]
+        max_msg_lines = max(1, min(3, max_y - body_top - 3))
+        if len(msg_lines) > max_msg_lines:
+            msg_lines = msg_lines[:max_msg_lines]
+
         key_lines = _wrap_tokens(FOOTER_KEY_ITEMS, max_x - 1)
-        max_footer_keys = max(1, max_y - body_top - 3)
+        max_footer_keys = max(1, max_y - body_top - 2 - len(msg_lines))
         if len(key_lines) > max_footer_keys:
             key_lines = key_lines[:max_footer_keys]
-        footer_h = 2 + len(key_lines)
+        footer_h = 1 + len(key_lines) + len(msg_lines)
         body_h = max(1, max_y - body_top - footer_h)
         self._ensure_visible(body_h)
 
-        cur_row_idx = self.selectable[self.sel_pos]
         label_w = min(22, max(16, max_x // 3))
 
         for off in range(body_h):
@@ -398,11 +699,13 @@ class SpaceTUI:
             row = self.rows[r_idx]
             y = body_top + off
             if row.kind == "header":
-                hdr = f" -- {row.label} " + "-" * max(0, max_x - len(row.label) - 6)
+                hlabel = row.value_fn(self.state) if row.value_fn else row.label
+                hdr = f" -- {hlabel} " + "-" * max(0, max_x - len(hlabel) - 6)
                 safe_addstr(self.stdscr, y, 0, hdr, self._attr(6, curses.A_BOLD))
             else:
                 val = row.value_fn(self.state) if row.value_fn else ""
                 is_sel = r_idx == cur_row_idx
+                is_dim = bool(row.dim_fn and row.dim_fn(self.state))
                 prefix = " > " if is_sel else "   "
                 arrows = (" < " + val + " >") if (is_sel and not row.is_bool) else ("   " + val)
                 if is_sel:
@@ -410,12 +713,14 @@ class SpaceTUI:
                     line = line.ljust(max_x - 1)
                     safe_addstr(self.stdscr, y, 0, line, self._attr(2, curses.A_BOLD))
                 else:
-                    safe_addstr(self.stdscr, y, 0, f"{prefix}{row.label:<{label_w}}")
-                    val_attr = 0
-                    if val.startswith("ON"):
-                        val_attr = self._attr(3, curses.A_BOLD)
-                    elif val.startswith("OFF"):
-                        val_attr = curses.A_DIM
+                    lbl_attr = curses.A_DIM if is_dim else 0
+                    safe_addstr(self.stdscr, y, 0, f"{prefix}{row.label:<{label_w}}", lbl_attr)
+                    val_attr = curses.A_DIM if is_dim else 0
+                    if not is_dim:
+                        if val.startswith("ON"):
+                            val_attr = self._attr(3, curses.A_BOLD)
+                        elif val.startswith("OFF"):
+                            val_attr = curses.A_DIM
                     safe_addstr(self.stdscr, y, len(prefix) + label_w, arrows, val_attr)
 
         # Footer
@@ -423,8 +728,8 @@ class SpaceTUI:
         safe_addstr(self.stdscr, fy, 0, "-" * (max_x - 1), self._attr(1))
         for i, kline in enumerate(key_lines):
             safe_addstr(self.stdscr, fy + 1 + i, 0, kline, curses.A_DIM)
-        msg = self.status_msg if (time.monotonic() < self.status_until or not self.pending_write) else "Updating audio..."
-        safe_addstr(self.stdscr, fy + 1 + len(key_lines), 1, msg, self._attr(4) if self.pending_write else 0)
+        for i, mline in enumerate(msg_lines):
+            safe_addstr(self.stdscr, fy + 1 + len(key_lines) + i, 1, mline, msg_attr)
 
         self.stdscr.refresh()
 
@@ -498,7 +803,9 @@ class SpaceTUI:
 
     def modal_save_preset(self) -> None:
         default_name = f"seed_{self.state.seed}.scd"
-        if self.state.source.endswith(".scd"):
+        if self.state.source == self.patch_file.name:
+            default_name = "custom_patch.scd"
+        elif self.state.source.endswith(".scd"):
             default_name = self.state.source
         buf = list(default_name)
 
@@ -511,7 +818,7 @@ class SpaceTUI:
             while True:
                 max_y, max_x = self.stdscr.getmaxyx()
                 box_w = min(max(38, max_x - 6), 68)
-                box_h = 6
+                box_h = 7
                 sy = max(0, (max_y - box_h) // 2)
                 sx = max(0, (max_x - box_w) // 2)
                 win = curses.newwin(box_h, box_w, sy, sx)
@@ -523,7 +830,15 @@ class SpaceTUI:
                 field_w = max(10, box_w - 14)
                 shown = name_str[-field_w:]
                 safe_addstr(win, 2, 12, shown.ljust(field_w), curses.A_REVERSE)
-                safe_addstr(win, 4, 2, "[Enter] Save   [Esc] Cancel", curses.A_DIM)
+                preview_name = name_str.strip()
+                if preview_name:
+                    if not preview_name.endswith(".scd"):
+                        preview_name += ".scd"
+                    preview_name = Path(preview_name).name
+                    exists = (self.presets_dir / preview_name).exists()
+                    target_msg = f"Target: presets/{preview_name}" + (" [EXISTS - will overwrite]" if exists else "")
+                    safe_addstr(win, 3, 2, target_msg, self._attr(4) if exists else curses.A_DIM)
+                safe_addstr(win, 5, 2, "[Enter] Save   [Esc] Cancel", curses.A_DIM)
                 try:
                     win.move(2, 12 + min(len(shown), field_w - 1))
                 except curses.error:
@@ -565,11 +880,141 @@ class SpaceTUI:
                 pass
             self.stdscr.nodelay(True)
 
+    def modal_render_wav(self) -> None:
+        if self.rec_active:
+            self.set_status("Recording already in progress...", 3.0)
+            return
+        if self.paused:
+            self.set_status("Playback is paused — press [Space] to resume before rendering.", 4.0)
+            return
+        if self.muted:
+            self.set_status("Audio is muted — press [m] to unmute before rendering.", 4.0)
+            return
+        if self.render_req is None:
+            self.set_status("Render trigger not configured.", 4.0)
+            return
+
+        default_name = f"seed_{self.state.seed}.wav"
+        if self.state.source == self.patch_file.name:
+            default_name = "custom_patch.wav"
+        elif self.state.source.endswith(".scd"):
+            default_name = self.state.source[:-4] + ".wav"
+        loop_sec = self.state.full_loop_seconds()
+        name_buf = list(default_name)
+        sec_buf = list(str(loop_sec))
+        focus = 0  # 0=filename, 1=seconds
+
+        self.stdscr.nodelay(False)
+        try:
+            curses.curs_set(1)
+        except curses.error:
+            pass
+        try:
+            while True:
+                max_y, max_x = self.stdscr.getmaxyx()
+                box_w = min(max(40, max_x - 6), 68)
+                box_h = 9
+                sy = max(0, (max_y - box_h) // 2)
+                sx = max(0, (max_x - box_w) // 2)
+                win = curses.newwin(box_h, box_w, sy, sx)
+                win.keypad(True)
+                win.box()
+                safe_addstr(win, 0, 2, " Render WAV to recordings/ ", self._attr(1, curses.A_BOLD))
+
+                field_w = max(10, box_w - 14)
+                name_str = "".join(name_buf)
+                sec_str = "".join(sec_buf)
+                safe_addstr(win, 2, 2, "Filename: ", self._attr(1, curses.A_BOLD) if focus == 0 else 0)
+                safe_addstr(win, 2, 12, name_str[-field_w:].ljust(field_w), curses.A_REVERSE if focus == 0 else 0)
+
+                safe_addstr(win, 3, 2, "Seconds : ", self._attr(1, curses.A_BOLD) if focus == 1 else 0)
+                safe_addstr(win, 3, 12, sec_str.ljust(min(10, field_w)), curses.A_REVERSE if focus == 1 else 0)
+                if 12 + 12 < box_w - 2:
+                    safe_addstr(win, 3, 24, f"(1 loop = {loop_sec}s)", curses.A_DIM)
+
+                preview_name = name_str.strip()
+                if preview_name:
+                    if not preview_name.endswith(".wav"):
+                        preview_name += ".wav"
+                    preview_name = Path(preview_name).name
+                    exists = (self.recordings_dir / preview_name).exists()
+                    target_msg = f"Target: recordings/{preview_name}" + (" [EXISTS - will overwrite]" if exists else "")
+                    safe_addstr(win, 5, 2, target_msg, self._attr(4) if exists else curses.A_DIM)
+
+                safe_addstr(win, 7, 2, "[Tab/Up/Dn] Field  [Enter] Render  [Esc] Cancel", curses.A_DIM)
+                try:
+                    if focus == 0:
+                        win.move(2, 12 + min(len(name_str[-field_w:]), field_w - 1))
+                    else:
+                        win.move(3, 12 + min(len(sec_str), 9))
+                except curses.error:
+                    pass
+                win.refresh()
+
+                ch = win.getch()
+                if ch in (9, curses.KEY_UP, curses.KEY_DOWN):
+                    focus = 1 - focus
+                elif ch in (10, 13, curses.KEY_ENTER):
+                    fname = "".join(name_buf).strip()
+                    if not fname:
+                        self.set_status("Render cancelled (empty filename).")
+                        return
+                    if not fname.endswith(".wav"):
+                        fname += ".wav"
+                    fname = Path(fname).name
+                    try:
+                        sec = float("".join(sec_buf).strip() or "0")
+                    except ValueError:
+                        sec = 0.0
+                    if sec < 4.0 or sec > 3600.0:
+                        self.set_status("Duration must be between 4 and 3600 seconds.", 4.0)
+                        return
+                    if self.pending_write:
+                        try:
+                            self._write_live_now()
+                        except OSError:
+                            pass
+                    self.recordings_dir.mkdir(parents=True, exist_ok=True)
+                    out_path = self.recordings_dir / fname
+                    try:
+                        self.render_req.parent.mkdir(parents=True, exist_ok=True)
+                        tmp = self.render_req.with_suffix(".tmp")
+                        tmp.write_text(f"{sec}\n{out_path}\n", encoding="utf-8")
+                        os.replace(tmp, self.render_req)
+                        self.rec_active = True
+                        self.rec_total_sec = sec
+                        self.rec_end_at = time.monotonic() + sec
+                        self.rec_out_name = fname
+                        self.set_status(f"Rendering {int(round(sec))}s -> recordings/{fname}...", 4.5)
+                    except OSError as exc:
+                        self.set_status(f"Render trigger failed: {exc}", 5.0)
+                    return
+                elif ch == 27:
+                    self.set_status("Render cancelled.")
+                    return
+                elif ch in (curses.KEY_BACKSPACE, 127, 8):
+                    if focus == 0 and name_buf:
+                        name_buf.pop()
+                    elif focus == 1 and sec_buf:
+                        sec_buf.pop()
+                elif 32 <= ch <= 126:
+                    if focus == 0 and len(name_buf) < 80:
+                        name_buf.append(chr(ch))
+                    elif focus == 1 and chr(ch).isdigit() and len(sec_buf) < 4:
+                        sec_buf.append(chr(ch))
+        finally:
+            try:
+                curses.curs_set(0)
+            except curses.error:
+                pass
+            self.stdscr.nodelay(True)
+
     def edit_external(self) -> None:
         editor = pick_editor()
         if not editor:
             self.set_status("No editor found (set $EDITOR or install nano).", 4.0)
             return
+        pre_edit = self.state.clone()
         self._write_live_now()
         curses.def_prog_mode()
         curses.endwin()
@@ -582,11 +1027,33 @@ class SpaceTUI:
                 curses.curs_set(0)
             except curses.error:
                 pass
+        if self.engine_log is not None:
+            time.sleep(0.45)
+        status_label, _ = self._engine_status()
+        self._push_history()
+        self.history[-1] = pre_edit
+        if status_label == "PATCH ERR":
+            self.set_status("PATCH ERR in edited file — press [e] to fix or [p] to revert", 6.0)
+            return
         try:
-            self._push_history()
             self.state = ts.PatchState.from_file(self.live_patch)
             self.state.dirty = True
-            self.set_status("Reloaded edits from editor.", 3.5)
+            if self.session_file is not None:
+                try:
+                    content = self.state.to_scd(muted=False)
+                    self.session_file.parent.mkdir(parents=True, exist_ok=True)
+                    stmp = self.session_file.with_suffix(".scd.tmp")
+                    stmp.write_text(content, encoding="utf-8")
+                    os.replace(stmp, self.session_file)
+                except OSError:
+                    pass
+            custom = self.state.custom_sections()
+            if custom:
+                self.set_status(
+                    f"Reloaded edits (preserved custom: {', '.join(custom)}).", 4.5
+                )
+            else:
+                self.set_status("Reloaded edits from editor.", 3.5)
         except Exception as exc:  # noqa: BLE001
             self.set_status(f"Editor reload warning: {exc}", 4.5)
 
@@ -605,6 +1072,11 @@ class SpaceTUI:
 
             ch = self.stdscr.getch()
             if ch == -1:
+                now = time.monotonic()
+                if now - self.last_telem_poll >= 0.4:
+                    self.last_telem_poll = now
+                    if self._poll_telemetry():
+                        self.draw()
                 time.sleep(0.03)
                 continue
 
@@ -621,24 +1093,95 @@ class SpaceTUI:
                 self.sel_pos = (self.sel_pos - 1) % len(self.selectable)
             elif ch in (curses.KEY_DOWN, ord("j")):
                 self.sel_pos = (self.sel_pos + 1) % len(self.selectable)
-            elif ch in (curses.KEY_LEFT, ord("["), ord("-")):
+            elif ch == curses.KEY_LEFT:
                 if row.adjust_fn:
+                    replaced = row.replaces_custom_fn(self.state) if row.replaces_custom_fn else None
+                    if row.pushes_history or replaced:
+                        self._push_history()
                     row.adjust_fn(self.state, -1)
+                    if replaced:
+                        self.set_status(f"Replaced custom {replaced} (press [p] to undo)", 4.0)
                     self._schedule_write()
-            elif ch in (curses.KEY_RIGHT, ord("]"), ord("+"), ord("=")):
+            elif ch == curses.KEY_RIGHT:
                 if row.adjust_fn:
+                    replaced = row.replaces_custom_fn(self.state) if row.replaces_custom_fn else None
+                    if row.pushes_history or replaced:
+                        self._push_history()
+                    row.adjust_fn(self.state, 1)
+                    if replaced:
+                        self.set_status(f"Replaced custom {replaced} (press [p] to undo)", 4.0)
+                    self._schedule_write()
+            elif ch in (ord("["), ord("-")):
+                fn = row.secondary_adjust_fn or row.adjust_fn
+                if fn:
+                    if row.pushes_history and row.secondary_adjust_fn is None:
+                        self._push_history()
+                    fn(self.state, -1)
+                    self._schedule_write()
+            elif ch in (ord("]"), ord("+"), ord("=")):
+                fn = row.secondary_adjust_fn or row.adjust_fn
+                if fn:
+                    if row.pushes_history and row.secondary_adjust_fn is None:
+                        self._push_history()
+                    fn(self.state, 1)
+                    self._schedule_write()
+            elif ch == ord(" "):
+                if self.pending_write:
+                    try:
+                        self._write_live_now()
+                    except OSError:
+                        pass
+                self.paused = not self.paused
+                self._send_ctrl("pause" if self.paused else "resume")
+                self.set_status(
+                    "Paused (press [Space] to resume)" if self.paused else "Resumed playback",
+                    3.0,
+                )
+            elif ch == ord("."):
+                if self.pending_write:
+                    try:
+                        self._write_live_now()
+                    except OSError:
+                        pass
+                self.paused = False
+                self._send_ctrl("restart")
+                self.loop_block = ""
+                self.loop_chord = ""
+                self.set_status("Restarted from beginning of loop.", 3.0)
+            elif ch == 9:
+                if self.pending_write:
+                    try:
+                        self._write_live_now()
+                    except OSError:
+                        pass
+                self.paused = False
+                self._send_ctrl("nextblock")
+                self.set_status("Jumped to next block.", 2.5)
+            elif ch in (10, 13, curses.KEY_ENTER):
+                if row.toggle_fn:
+                    row.toggle_fn(self.state)
+                    self._schedule_write()
+                elif row.adjust_fn:
+                    if row.pushes_history:
+                        self._push_history()
                     row.adjust_fn(self.state, 1)
                     self._schedule_write()
-            elif ch in (ord(" "), 10, 13, curses.KEY_ENTER):
-                if row.adjust_fn:
-                    row.adjust_fn(self.state, 1)
-                    self._schedule_write()
+            elif ch in (ord("m"), ord("M")):
+                self.muted = not self.muted
+                self._write_live_now()
+                self.set_status(
+                    "Muted audio (press [m] to unmute)" if self.muted else "Unmuted audio",
+                    3.0,
+                )
             elif ch in (ord("r"), ord("R")):
                 self._push_history()
                 new_seed = ts.PatchState.new_random_seed()
-                self.state = ts.PatchState.from_seed(new_seed, mood="auto")
+                self.state = ts.PatchState.from_seed(new_seed, mood=self.mood_filter)
                 self._write_live_now()
-                self.set_status(f"Randomized seed {new_seed} ({self.state.mood}, {self.state.root_name} {self.state.scale_name})", 3.5)
+                self.set_status(
+                    f"Randomized seed {new_seed} ({self.state.mood.title()}, {self.state.root_name} {lib.SCALE_LABELS.get(self.state.scale_name, self.state.scale_name)})",
+                    3.5,
+                )
             elif ch in (ord("p"), ord("P"), curses.KEY_BACKSPACE, 127, 8):
                 if self.history:
                     self.state = self.history.pop()
@@ -650,6 +1193,8 @@ class SpaceTUI:
                 self.modal_load_preset()
             elif ch in (ord("s"), ord("S")):
                 self.modal_save_preset()
+            elif ch in (ord("w"), ord("W")):
+                self.modal_render_wav()
             elif ch in (ord("e"), ord("E")):
                 self.edit_external()
             elif ch == curses.KEY_RESIZE:
@@ -667,21 +1212,44 @@ def main() -> int:
     parser.add_argument("--seed", default=None, help="Initial seed")
     parser.add_argument("--mood", default="auto", choices=("auto",) + ts.MOOD_NAMES)
     parser.add_argument("--load", default=None, help="Initial preset file to load")
+    parser.add_argument("--session-file", default=None, help="Path for autosaving live session")
+    parser.add_argument("--render-req", default=None, help="Path for live WAV render trigger file")
+    parser.add_argument("--ctrl-req", default=None, help="Path for live transport control trigger file")
+    parser.add_argument("--recordings-dir", default=None, help="Directory for rendered WAV files")
     args = parser.parse_args()
 
     live_patch = Path(args.live_patch)
     engine_log = Path(args.engine_log) if args.engine_log else None
     presets_dir = Path(args.presets_dir)
     patch_file = Path(args.patch_file)
+    session_file = Path(args.session_file) if args.session_file else None
+    render_req = Path(args.render_req) if args.render_req else None
+    ctrl_req = Path(args.ctrl_req) if args.ctrl_req else None
+    recordings_dir = Path(args.recordings_dir) if args.recordings_dir else (presets_dir.parent / "recordings")
 
     if args.load:
-        initial = ts.PatchState.from_file(Path(args.load))
+        load_path = Path(args.load)
+        initial = ts.PatchState.from_file(load_path)
+        if session_file is not None and load_path.resolve() == session_file.resolve():
+            initial.source = f"session:{initial.seed}"
     else:
         seed = args.seed if args.seed is not None else ts.PatchState.new_random_seed()
         initial = ts.PatchState.from_seed(seed, mood=args.mood)
 
     def _run(stdscr: curses.window) -> int:
-        app = SpaceTUI(stdscr, live_patch, engine_log, presets_dir, patch_file, initial)
+        app = SpaceTUI(
+            stdscr,
+            live_patch,
+            engine_log,
+            presets_dir,
+            patch_file,
+            initial,
+            mood_filter=args.mood,
+            session_file=session_file,
+            render_req=render_req,
+            ctrl_req=ctrl_req,
+            recordings_dir=recordings_dir,
+        )
         return app.run()
 
     return curses.wrapper(_run)

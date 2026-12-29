@@ -22,311 +22,41 @@ Coherence & sound-quality guardrails:
 from __future__ import annotations
 
 import argparse
+from pathlib import Path
 import random
 import secrets
 import sys
 
-# Strict frequency-band separation so layers never muddy each other
-LOW_BAND = ("void", "abyss", "pulse")
-MID_BAND = ("nebula", "choir")
-AIR_BAND = ("solarWind", "comet")
-HIGH_BAND = ("shimmer", "ice", "pulsar")
+_SPACE_DIR = str(Path(__file__).resolve().parent)
+if _SPACE_DIR not in sys.path:
+    sys.path.insert(0, _SPACE_DIR)
 
-NOTE_NAMES = ("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
-
-# 5 modes spanning dark subterranean phrygian/minor through luminous lydian
-SCALES: dict[str, list[int]] = {
-    "dorian": [0, 2, 3, 5, 7, 9, 10],
-    "natural_minor": [0, 2, 3, 5, 7, 8, 10],
-    "phrygian": [0, 1, 3, 5, 7, 8, 10],
-    "mixolydian": [0, 2, 4, 5, 7, 9, 10],
-    "lydian": [0, 2, 4, 6, 7, 9, 11],
-}
-
-MAJOR_SCALES = ("mixolydian", "lydian")
-MINOR_SCALES = ("dorian", "natural_minor", "phrygian")
-
-# Mode-specific consonant 2-, 3-, and 4-chord progressions (zero diminished triads):
-# - dorian: omits dim deg 5 (vi-dim)
-# - natural_minor: omits dim deg 1 (ii-dim)
-# - phrygian: omits dim deg 4 (v-dim); highlights dark bII (deg 1) & bVI (deg 5)
-# - mixolydian: omits dim deg 2 (iii-dim)
-# - lydian: omits dim deg 3 (#iv-dim)
-PROGRESSIONS_BY_SCALE: dict[str, tuple[tuple[str, tuple[int, ...]], ...]] = {
-    "dorian": (
-        ("dorian_i_IV_i_VII", (0, 3, 0, 6)),
-        ("dorian_i_VII_IV_i", (0, 6, 3, 0)),
-        ("dorian_i_ii_IV_VII", (0, 1, 3, 6)),
-        ("dorian_i_v_IV_VII", (0, 4, 3, 6)),
-        ("dorian_i_III_VII_IV", (0, 2, 6, 3)),
-        ("dorian_IV_i_VII_v", (3, 0, 6, 4)),
-        ("dorian_i_IV_VII", (0, 3, 6)),
-        ("dorian_i_IV_pendulum", (0, 3)),
-    ),
-    "natural_minor": (
-        ("minor_i_v_VI_iv", (0, 4, 5, 3)),
-        ("minor_i_iv_VI_VII", (0, 3, 5, 6)),
-        ("minor_VI_VII_i_v", (5, 6, 0, 4)),
-        ("minor_i_III_iv_v", (0, 2, 3, 4)),
-        ("minor_i_VII_VI_VII", (0, 6, 5, 6)),
-        ("minor_i_VI_III_VII", (0, 5, 2, 6)),
-        ("minor_i_VI_VII", (0, 5, 6)),
-        ("minor_i_VI_pendulum", (0, 5)),
-    ),
-    "phrygian": (
-        ("phryg_i_bII_i_bVII", (0, 1, 0, 6)),
-        ("phryg_i_bII_iv_i", (0, 1, 3, 0)),
-        ("phryg_i_bVI_bII_i", (0, 5, 1, 0)),
-        ("phryg_i_bVII_bVI_bII", (0, 6, 5, 1)),
-        ("phryg_i_iv_bII", (0, 3, 1)),
-        ("phryg_i_bVI_bVII", (0, 5, 6)),
-        ("phryg_i_bII_pendulum", (0, 1)),
-    ),
-    "mixolydian": (
-        ("mixo_I_VII_IV_I", (0, 6, 3, 0)),
-        ("mixo_I_v_IV_VII", (0, 4, 3, 6)),
-        ("mixo_I_IV_vi_VII", (0, 3, 5, 6)),
-        ("mixo_I_ii_IV_I", (0, 1, 3, 0)),
-        ("mixo_I_VII_IV", (0, 6, 3)),
-        ("mixo_I_VII_pendulum", (0, 6)),
-    ),
-    "lydian": (
-        ("lyd_I_II_I_V", (0, 1, 0, 4)),
-        ("lyd_I_II_vi_V", (0, 1, 5, 4)),
-        ("lyd_I_V_II_vi", (0, 4, 1, 5)),
-        ("lyd_I_iii_II_I", (0, 2, 1, 0)),
-        ("lyd_I_II_V", (0, 1, 4)),
-        ("lyd_I_II_pendulum", (0, 1)),
-    ),
-}
-
-# Candidate 3-voice scale-step templates (validated without post-hoc octave folding)
-VOICING_TEMPLATES: tuple[tuple[int, int, int], ...] = (
-    (0, 4, 9),  # open 10th triad (root + 5th + 10th)
-    (0, 4, 8),  # open add9 (accepted only when 9th is major 9th = 14 semitones)
-    (0, 2, 4),  # warm triad (root + 3rd + 5th)
-    (2, 4, 7),  # first-inversion open triad (3rd + 5th + root)
-    (4, 7, 9),  # second-inversion triad (5th + root + 10th)
+from library import (  # noqa: E402, F401
+    AIR_BAND,
+    ALL_MOTIF_VOICES,
+    ARC_SHAPES,
+    ARP_MOTIF_VOICES,
+    ARP_PATTERNS,
+    BLOCK_ARCS,
+    CHORD_VOICES,
+    DARK_MOTIF_VOICES,
+    HIGH_BAND,
+    LOW_BAND,
+    MAJOR_SCALES,
+    MID_BAND,
+    MINOR_SCALES,
+    MOOD_DESCRIPTIONS,
+    MOOD_NAMES,
+    MOOD_WEIGHTS,
+    MOTIF_PATTERNS,
+    NOTE_NAMES,
+    PENTATONIC_MAJOR,
+    PENTATONIC_MINOR,
+    PROGRESSIONS_BY_SCALE,
+    SCALES,
+    SLOW_MOTIF_VOICES,
+    VOICING_TEMPLATES,
 )
-
-# Mode-aware anhemitonic pentatonic degree maps (zero semitones & zero tritones in every mode):
-# Minor pentatonic: 1, b3, 4, 5, b7, 8, b10, 11 -> scale degrees (0, 2, 3, 4, 6, 7, 9, 10)
-#   (identical pitch-class offsets [0, 3, 5, 7, 10] across dorian, natural_minor, AND phrygian!)
-# Major pentatonic: 1, 2, 3, 5, 6, 8, 9, 10     -> scale degrees (0, 1, 2, 4, 5, 7, 8, 9)
-PENTATONIC_MINOR = (0, 2, 3, 4, 6, 7, 9, 10)
-PENTATONIC_MAJOR = (0, 1, 2, 4, 5, 7, 8, 9)
-
-# Arpeggios store abstract pentatonic slot indices (0..7) and always include a breathing Rest().
-ARP_PATTERNS: tuple[
-    tuple[str, tuple[int | None, ...], tuple[float | tuple[float, ...], ...]], ...
-] = (
-    ("rising_arp", (0, 1, 3, 5, 3, 1, 0, None), (0.5, 0.75, 1.0)),
-    ("berlin_pulse", (0, 3, 1, 3, 0, 2, 4, None), (0.5, 0.75)),
-    ("stardust_cascade", (5, 3, 1, 0, None, 4, 3, 1, 0, None), (0.5, 0.75, 1.0)),
-    ("orbital_cycle", (0, 3, 5, 3, 1, 4, 3, None), (0.75, 1.0)),
-    ("glass_pendulum", (0, 1, 3, 1, 0, 2, 3, None), (0.5, 0.75, 1.0)),
-    ("comet_spiral", (0, 3, 5, 6, 5, 3, 2, None), (0.5, 0.75, 1.0)),
-    ("binary_orbit", (0, 4, 0, 5, 0, 3, 1, None), (0.5, 0.75)),
-    ("eclipse_stair", (6, 5, 3, 4, 3, 1, 2, 0, None), (0.5, 0.75, 1.0)),
-    ("quasar_skip", (0, 3, None, 5, 4, 1, None, 3, 0, None), (0.5, 0.75)),
-    ("solar_loom", (0, 2, 4, 1, 3, 5, 2, 4, 6, None), (0.5, 0.75)),
-    ("lunar_ripple", (3, 5, 6, 7, 5, 4, 3, None), (0.75, 1.0)),
-    (
-        "tachyon_echo",
-        (0, 3, 5, None, 4, 1, 3, None),
-        ((0.75, 0.75, 1.0, 0.5, 0.75, 0.75, 1.0, 0.5),),
-    ),
-    ("nebula_weave", (0, 1, 4, 3, 5, 2, None), (0.5, 0.75, 1.0)),
-    ("velvet_cascade", (5, 4, 3, None, 4, 3, 1, None, 3, 1, 0, None), (0.5, 0.75)),
-    ("pulsar_pendulum", (5, 0, 5, 1, 5, 3, 4, None), (0.5, 0.75)),
-    ("phase_five", (0, 3, 5, 2, None), (0.5, 0.75, 1.0)),
-    (
-        "astral_waltz",
-        (0, 2, 3, 5, 3, 2, None),
-        ((0.5, 0.5, 1.0, 0.5, 0.5, 1.0, 1.0),),
-    ),
-    ("horizon_mirror", (0, 2, 5, 7, 5, 2, 0, None), (0.5, 0.75, 1.0)),
-    (
-        "cosmic_clave",
-        (0, 3, 4, 0, 5, 3, 1, None),
-        ((0.75, 0.75, 0.5, 0.75, 0.75, 0.5, 1.0, 1.0),),
-    ),
-    ("drift_ladder", (0, 2, 1, 3, None, 2, 4, 3, 5, None), (0.5, 0.75)),
-    ("zenith_fall", (7, 6, 5, 3, None, 5, 3, 1, 0, None), (0.5, 0.75, 1.0)),
-    (
-        "event_horizon",
-        (0, 3, 5, 1, 4, 6, None),
-        ((1.0, 0.5, 0.5, 1.0, 0.5, 0.5, 1.0),),
-    ),
-    ("quartal_bloom", (0, 2, 5, 1, 3, 6, 4, None), (0.75, 1.0)),
-    ("silver_thread", (2, 4, 5, 4, None, 3, 5, 6, 5, None), (0.5, 0.75)),
-    (
-        "meteor_trail",
-        (6, 5, 3, 1, 0, None),
-        ((0.5, 0.5, 0.75, 1.0, 1.25, 1.0),),
-    ),
-    ("solstice_loop", (0, 1, 4, 3, 1, None), (0.5, 0.75, 1.0)),
-)
-
-# Contemplative & dark motifs store pentatonic slot indices (0..7), except [1, 2, 5] patterns
-# ("suspended_dawn", "floating_ninth") which use direct scale degrees in non-Phrygian modes.
-MOTIF_PATTERNS: tuple[
-    tuple[str, tuple[int | None, ...], tuple[tuple[float, ...], ...], bool], ...
-] = (
-    (
-        "call_and_response",
-        (0, 1, 3, None, 4, 3, 1, None),
-        (
-            (1.5, 1.5, 2.5, 2.5, 1.5, 1.5, 2.5, 2.5),
-            (2.0, 2.0, 3.0, 3.0, 2.0, 2.0, 3.0, 3.0),
-        ),
-        False,
-    ),
-    (
-        "wide_fifths",
-        (0, 3, 5, None, 4, 3, 0, None),
-        (
-            (1.5, 2.0, 2.5, 2.0, 1.5, 2.0, 2.5, 2.0),
-            (2.0, 2.5, 3.0, 2.5, 2.0, 2.5, 3.0, 2.5),
-        ),
-        False,
-    ),
-    (
-        "horizon_echo",
-        (3, 5, None, 4, 3, 1, None, 0, None),
-        ((1.5, 2.5, 2.0, 1.5, 1.5, 2.5, 2.0, 3.0, 3.5),),
-        False,
-    ),
-    (
-        "starlight_lantern",
-        (5, 3, None, 1, 3, 0, None),
-        ((2.0, 2.5, 2.5, 1.5, 2.0, 3.0, 2.5),),
-        False,
-    ),
-    (
-        "suspended_dawn",
-        (0, 1, 4, None, 4, 1, 0, None),
-        ((1.5, 1.5, 3.0, 2.0, 1.5, 1.5, 3.0, 2.0),),
-        True,
-    ),
-    (
-        "distant_beacon",
-        (0, 3, None, 5, None, 3, None),
-        ((2.0, 3.0, 4.0, 2.5, 3.5, 3.0, 4.0),),
-        False,
-    ),
-    (
-        "celestial_arch",
-        (0, 2, 3, 5, 6, None, 5, 3, 1, None),
-        ((1.5, 1.5, 2.0, 2.0, 3.0, 2.5, 1.5, 2.0, 3.0, 3.0),),
-        False,
-    ),
-    (
-        "drifting_chimes",
-        (5, None, 6, 4, None, 3, 1, None, 0, None),
-        ((2.5, 2.0, 1.5, 2.5, 3.0, 1.5, 2.5, 2.0, 3.5, 3.0),),
-        False,
-    ),
-    (
-        "cathedral_bell",
-        (5, None, 4, None, 3, None, 0, None),
-        (
-            (3.0, 2.0, 3.0, 2.0, 3.0, 2.0, 4.0, 3.0),
-            (2.5, 1.5, 2.5, 1.5, 2.5, 1.5, 3.5, 2.5),
-        ),
-        False,
-    ),
-    (
-        "aurora_ribbon",
-        (4, 3, None, 5, 3, None, 1, 0, None),
-        ((1.5, 2.5, 2.0, 1.5, 2.5, 2.0, 1.5, 3.0, 3.5),),
-        False,
-    ),
-    (
-        "deep_sonar",
-        (0, None, 3, None, 2, 0, None),
-        ((2.5, 3.5, 2.5, 3.0, 1.5, 3.0, 4.0),),
-        False,
-    ),
-    (
-        "crystalline_drop",
-        (7, 5, None, 6, 4, None, 5, 3, None),
-        ((1.5, 2.5, 2.5, 1.5, 2.5, 2.5, 1.5, 3.0, 3.0),),
-        False,
-    ),
-    (
-        "floating_ninth",
-        (0, 4, 7, None, 1, 4, None, 0, None),
-        ((2.0, 2.0, 3.0, 2.5, 1.5, 2.5, 2.0, 3.0, 3.5),),
-        True,
-    ),
-    (
-        "tidal_sigh",
-        (1, 3, 4, None, 3, 1, 0, None),
-        ((2.0, 1.5, 3.0, 2.5, 1.5, 2.0, 3.5, 3.0),),
-        False,
-    ),
-    (
-        "midnight_constellation",
-        (0, 5, None, 2, 6, None, 3, 1, None, 0, None),
-        ((1.5, 2.5, 2.5, 1.5, 2.5, 2.5, 1.5, 2.0, 2.0, 3.0, 3.0),),
-        False,
-    ),
-)
-
-# Macro block pitch arcs: never stack negative semitone shift + -12 octave drop simultaneously
-BLOCK_ARCS: dict[str, tuple[tuple[int, ...], tuple[int, ...]]] = {
-    "drop_fourth": ((0, 0, -5, 0), (0, -12, 0, 0)),
-    "fifth_descent": ((0, 0, -7, -5), (0, -12, 0, 0)),
-    "octave_depth": ((0, 0, 0, 0), (0, -12, -12, 0)),
-    "stepwise_drift": ((0, -2, -5, 0), (0, 0, 0, -12)),
-    "subdominant_wave": ((0, -5, 0, -7), (0, 0, -12, 0)),
-    "steady_horizon": ((0, 0, 0, 0), (0, 0, -12, 0)),
-    # Dark / baritone-safe block arcs (motifOcts stay at 0 so low oct_shift=1 motifs never hit sub-bass)
-    "obsidian_stillness": ((0, 0, 0, 0), (0, 0, 0, 0)),
-    "dark_undertow": ((0, 0, -5, -2), (0, 0, 0, 0)),
-    "creeping_halfstep": ((0, -1, -2, 0), (0, 0, 0, 0)),
-    "phrygian_shadow": ((0, 1, 0, -2), (0, 0, 0, 0)),
-}
-
-# Macro arrangement energy arcs (~arc)
-ARC_SHAPES: dict[str, tuple[tuple[float, float, float, float], float]] = {
-    "bloom_valley": ((0.74, 1.00, 0.42, 0.84), 6.0),
-    "tidal_swell": ((0.68, 0.96, 1.00, 0.44), 6.5),
-    "cathedral_breath": ((0.78, 0.44, 0.88, 1.00), 7.0),
-    "orbital_wave": ((0.76, 1.00, 0.60, 0.92), 5.0),
-    "deep_emergence": ((0.52, 0.80, 1.00, 0.44), 8.0),
-    "horizon_tide": ((0.70, 0.88, 0.44, 1.00), 6.5),
-    "abyssal_tide": ((0.58, 0.84, 0.36, 0.94), 9.0),
-    "shadow_drift": ((0.64, 0.38, 0.78, 0.96), 8.5),
-}
-
-MOOD_WEIGHTS: tuple[tuple[str, float], ...] = (
-    ("drift", 0.18),
-    ("cathedral", 0.17),
-    ("orbital", 0.20),
-    ("starlight", 0.16),
-    ("monolith", 0.14),
-    ("dark", 0.15),
-)
-
-MOOD_NAMES = tuple(m for m, _ in MOOD_WEIGHTS)
-
-MOOD_DESCRIPTIONS: dict[str, str] = {
-    "auto": "Pick a mood automatically from the seed",
-    "drift": "Slow meditative cosmic drift (50-70 BPM, lush space, deep pads & sparse motifs)",
-    "cathedral": "Celestial choir & organ/brass harmonies (56-76 BPM, wide resonant halls)",
-    "orbital": "Rhythmic cosmic sequencer flow (66-94 BPM, crisp space, arps & flowing chords)",
-    "starlight": "Weightless crystalline sparkle (60-84 BPM, bright modal tilt, high shimmer & chimes)",
-    "monolith": "Monumental dark-cinematic space drone (44-62 BPM, low harmonies & slow swells)",
-    "dark": "Brooding subterranean dark ambient (38-58 BPM, sub-bass gravity, damped caverns & Phrygian shadows)",
-}
-
-CHORD_VOICES = ("swell", "keys", "brass", "organ", "glass")
-ALL_MOTIF_VOICES = ("bell", "pluck", "marimba", "keys", "flute", "swell", "glass", "brass", "organ")
-ARP_MOTIF_VOICES = ("bell", "pluck", "marimba", "keys")
-SLOW_MOTIF_VOICES = ("bell", "pluck", "marimba", "keys", "flute", "swell", "glass")
-DARK_MOTIF_VOICES = ("bell", "marimba", "keys", "swell", "glass", "brass", "organ")
 
 
 def fmt(val: float, digits: int = 2) -> str:

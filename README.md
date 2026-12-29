@@ -2,6 +2,8 @@
 
 Terminal-first generative ambient space synth powered by SuperCollider 3.14 over PipeWire-JACK / JACK2 (Linux & Termux).
 
+![SimpleAmbient TUI](SimpleAmbientTUI.jpg)
+
 ## Setup
 
 ```bash

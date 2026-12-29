@@ -668,11 +668,11 @@ def generate_patch(
         include_motif = roll >= 0.68
         style_pref = "motif"
         arc_pool: tuple[str, ...] = (
-            ("obsidian_stillness", "dark_undertow", "creeping_halfstep", "phrygian_shadow")
+            ("obsidian_stillness", "dark_undertow", "creeping_halfstep", "pendulum_minor_third", "phrygian_shadow")
             if scale_name == "phrygian"
-            else ("obsidian_stillness", "dark_undertow", "creeping_halfstep")
+            else ("obsidian_stillness", "dark_undertow", "creeping_halfstep", "pendulum_minor_third")
         )
-        energy_pool = ("abyssal_tide", "shadow_drift", "deep_emergence")
+        energy_pool = ("abyssal_tide", "shadow_drift", "deep_emergence", "slow_exhale", "still_horizon")
         follow_bass_prob = 0.65
         chord_voice_pool: tuple[str, ...] = ("brass", "swell", "organ")
         chord_reg_pool: tuple[str, ...] = ("low_warm", "low_warm", "mid_open")
@@ -689,8 +689,8 @@ def generate_patch(
         include_chords = 0.34 <= roll < 0.84
         include_motif = roll >= 0.70
         style_pref = "motif"
-        arc_pool = ("obsidian_stillness", "dark_undertow", "steady_horizon", "drop_fourth")
-        energy_pool = ("abyssal_tide", "deep_emergence", "tidal_swell")
+        arc_pool = ("obsidian_stillness", "dark_undertow", "steady_horizon", "drop_fourth", "pendulum_minor_third", "pendulum_fourth")
+        energy_pool = ("abyssal_tide", "deep_emergence", "tidal_swell", "slow_exhale", "long_odyssey")
         follow_bass_prob = 0.64
         chord_voice_pool = ("brass", "swell", "organ", "keys")
         chord_reg_pool = ("low_warm", "low_warm", "mid_open")
@@ -706,8 +706,8 @@ def generate_patch(
         include_chords = roll < 0.72
         include_motif = True
         style_pref = "arp"
-        arc_pool = ("drop_fourth", "fifth_descent", "subdominant_wave", "octave_depth")
-        energy_pool = ("orbital_wave", "bloom_valley", "horizon_tide")
+        arc_pool = ("drop_fourth", "fifth_descent", "subdominant_wave", "octave_depth", "rising_fourth", "pendulum_fourth", "fifth_ascent")
+        energy_pool = ("orbital_wave", "bloom_valley", "horizon_tide", "quick_pulse_arc", "radiant_plateau")
         follow_bass_prob = 0.85
         chord_voice_pool = ("keys", "brass", "swell", "organ", "glass")
         chord_reg_pool = ("mid_open", "mid_open", "low_warm", "high_airy")
@@ -723,8 +723,8 @@ def generate_patch(
         include_chords = roll < 0.92
         include_motif = roll < 0.66 or roll >= 0.92
         style_pref = "motif"
-        arc_pool = ("drop_fourth", "fifth_descent", "subdominant_wave", "stepwise_drift")
-        energy_pool = ("cathedral_breath", "bloom_valley", "tidal_swell")
+        arc_pool = ("drop_fourth", "fifth_descent", "subdominant_wave", "stepwise_drift", "rising_fourth", "fifth_ascent", "whole_step_lift")
+        energy_pool = ("cathedral_breath", "bloom_valley", "tidal_swell", "long_odyssey", "inhale_exhale")
         follow_bass_prob = 0.88
         chord_voice_pool = ("organ", "brass", "swell", "glass", "keys")
         chord_reg_pool = ("mid_open", "low_warm", "high_airy")
@@ -740,8 +740,8 @@ def generate_patch(
         include_chords = roll < 0.82
         include_motif = roll < 0.64 or roll >= 0.82
         style_pref = "arp" if rng.random() < 0.32 else "motif"
-        arc_pool = ("octave_depth", "drop_fourth", "steady_horizon", "stepwise_drift")
-        energy_pool = ("bloom_valley", "horizon_tide", "tidal_swell")
+        arc_pool = ("octave_depth", "drop_fourth", "steady_horizon", "stepwise_drift", "starlight_octaves", "rising_fourth", "whole_step_lift", "high_low_contrast")
+        energy_pool = ("bloom_valley", "horizon_tide", "tidal_swell", "radiant_plateau", "inhale_exhale")
         follow_bass_prob = 0.82
         chord_voice_pool = ("glass", "keys", "swell", "organ", "brass")
         chord_reg_pool = ("high_airy", "high_airy", "mid_open")
@@ -758,8 +758,8 @@ def generate_patch(
         include_chords = 0.12 <= roll < 0.86
         include_motif = roll >= 0.40
         style_pref = "motif"
-        arc_pool = ("steady_horizon", "octave_depth", "drop_fourth", "stepwise_drift")
-        energy_pool = ("tidal_swell", "deep_emergence", "horizon_tide")
+        arc_pool = ("steady_horizon", "octave_depth", "drop_fourth", "stepwise_drift", "pendulum_fourth", "chromatic_lift", "starlight_octaves")
+        energy_pool = ("tidal_swell", "deep_emergence", "horizon_tide", "still_horizon", "slow_exhale", "long_odyssey")
         follow_bass_prob = 0.78
         chord_voice_pool = CHORD_VOICES
         chord_reg_pool = ("low_warm", "mid_open", "high_airy")

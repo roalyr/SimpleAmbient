@@ -86,6 +86,8 @@ PROGRESSIONS_BY_SCALE: dict[str, tuple[tuple[str, tuple[int, ...]], ...]] = {
         ("dorian_IV_i_VII_v", (3, 0, 6, 4)),
         ("dorian_i_IV_VII", (0, 3, 6)),
         ("dorian_i_IV_pendulum", (0, 3)),
+        ("dorian_i_VII_pendulum", (0, 6)),
+        ("dorian_i_III_IV_i", (0, 2, 3, 0)),
     ),
     "natural_minor": (
         ("minor_i_v_VI_iv", (0, 4, 5, 3)),
@@ -96,6 +98,8 @@ PROGRESSIONS_BY_SCALE: dict[str, tuple[tuple[str, tuple[int, ...]], ...]] = {
         ("minor_i_VI_III_VII", (0, 5, 2, 6)),
         ("minor_i_VI_VII", (0, 5, 6)),
         ("minor_i_VI_pendulum", (0, 5)),
+        ("minor_i_VII_pendulum", (0, 6)),
+        ("minor_i_iv_v_i", (0, 3, 4, 0)),
     ),
     "phrygian": (
         ("phryg_i_bII_i_bVII", (0, 1, 0, 6)),
@@ -105,6 +109,8 @@ PROGRESSIONS_BY_SCALE: dict[str, tuple[tuple[str, tuple[int, ...]], ...]] = {
         ("phryg_i_iv_bII", (0, 3, 1)),
         ("phryg_i_bVI_bVII", (0, 5, 6)),
         ("phryg_i_bII_pendulum", (0, 1)),
+        ("phryg_i_bVII_pendulum", (0, 6)),
+        ("phryg_i_bIII_bII_i", (0, 2, 1, 0)),
     ),
     "mixolydian": (
         ("mixo_I_VII_IV_I", (0, 6, 3, 0)),
@@ -113,6 +119,9 @@ PROGRESSIONS_BY_SCALE: dict[str, tuple[tuple[str, tuple[int, ...]], ...]] = {
         ("mixo_I_ii_IV_I", (0, 1, 3, 0)),
         ("mixo_I_VII_IV", (0, 6, 3)),
         ("mixo_I_VII_pendulum", (0, 6)),
+        ("mixo_I_v_vi_IV", (0, 4, 5, 3)),
+        ("mixo_I_IV_I_ii", (0, 3, 0, 1)),
+        ("mixo_I_IV_pendulum", (0, 3)),
     ),
     "lydian": (
         ("lyd_I_II_I_V", (0, 1, 0, 4)),
@@ -121,6 +130,9 @@ PROGRESSIONS_BY_SCALE: dict[str, tuple[tuple[str, tuple[int, ...]], ...]] = {
         ("lyd_I_iii_II_I", (0, 2, 1, 0)),
         ("lyd_I_II_V", (0, 1, 4)),
         ("lyd_I_II_pendulum", (0, 1)),
+        ("lyd_I_vi_II_V", (0, 5, 1, 4)),
+        ("lyd_I_II_iii_V", (0, 1, 2, 4)),
+        ("lyd_I_V_pendulum", (0, 4)),
     ),
 }
 
@@ -189,6 +201,10 @@ ARP_PATTERNS: tuple[
         ((0.5, 0.5, 0.75, 1.0, 1.25, 1.0),),
     ),
     ("solstice_loop", (0, 1, 4, 3, 1, None), (0.5, 0.75, 1.0)),
+    ("triad_breath", (0, 3, 5, None), (0.75, 1.0)),
+    ("orbit_eleven", (0, 2, 5, 3, None, 1, 4, 6, 4, 2, None), (0.5, 0.75)),
+    ("pedal_drone_arp", (0, 5, 0, 6, 0, 4, None), (0.75, 1.0)),
+    ("hollow_tenths", (0, 6, 2, 7, 4, None), (0.75, 1.0)),
 )
 
 # Contemplative & dark motifs store pentatonic slot indices (0..7), except [1, 2, 5] patterns
@@ -295,6 +311,30 @@ MOTIF_PATTERNS: tuple[
         ((1.5, 2.5, 2.5, 1.5, 2.5, 2.5, 1.5, 2.0, 2.0, 3.0, 3.0),),
         False,
     ),
+    (
+        "single_star",
+        (5, None, 3, None, 0, None),
+        ((3.5, 4.0, 3.0, 4.0, 4.5, 4.5),),
+        False,
+    ),
+    (
+        "echo_third",
+        (0, 2, None, 0, 2, None),
+        ((2.5, 3.5, 4.0, 2.0, 4.0, 4.5),),
+        False,
+    ),
+    (
+        "slow_descent",
+        (7, None, 6, 5, None, 3, 2, None, 0, None),
+        ((2.5, 2.0, 2.0, 2.5, 2.5, 2.0, 2.5, 2.5, 4.0, 3.5),),
+        False,
+    ),
+    (
+        "open_fifth_rise",
+        (0, 1, 4, None, 7, 4, 1, None),
+        ((2.0, 2.0, 3.0, 2.5, 2.0, 2.5, 2.0, 3.5),),
+        True,
+    ),
 )
 
 # --- Macro Block Pitch Arcs (Key Shifts) & Energy Arcs (Dynamics) ---
@@ -312,6 +352,15 @@ BLOCK_ARCS: dict[str, tuple[tuple[int, ...], tuple[int, ...]]] = {
     "dark_undertow": ((0, 0, -5, -2), (0, 0, 0, 0)),
     "creeping_halfstep": ((0, -1, -2, 0), (0, 0, 0, 0)),
     "phrygian_shadow": ((0, 1, 0, -2), (0, 0, 0, 0)),
+    # Upward / bright lift & alternating pendulum arcs
+    "rising_fourth": ((0, 0, 5, 0), (0, 0, 0, 0)),
+    "whole_step_lift": ((0, 0, 2, 4), (0, 0, 0, 0)),
+    "chromatic_lift": ((0, 1, 2, 0), (0, 0, 0, 0)),
+    "fifth_ascent": ((0, 0, 7, 5), (0, 0, 0, 0)),
+    "starlight_octaves": ((0, 0, 0, 0), (0, 12, 0, 0)),
+    "pendulum_fourth": ((0, -5, 0, -5), (0, 0, 0, 0)),
+    "pendulum_minor_third": ((0, -3, 0, -3), (0, 0, 0, 0)),
+    "high_low_contrast": ((0, 0, 5, 0), (-12, 0, 0, 0)),
 }
 
 BLOCK_ARC_LABELS: dict[str, str] = {
@@ -325,10 +374,25 @@ BLOCK_ARC_LABELS: dict[str, str] = {
     "dark_undertow": "Dark Undertow (all: 0, 0, -5, -2)",
     "creeping_halfstep": "Creeping Halfstep (all: 0, -1, -2, 0)",
     "phrygian_shadow": "Phrygian Shadow (all: 0, +1, 0, -2)",
+    "rising_fourth": "Rising 4th (all: 0, 0, +5, 0)",
+    "whole_step_lift": "Whole Step Lift (all: 0, 0, +2, +4)",
+    "chromatic_lift": "Chromatic Lift (all: 0, +1, +2, 0)",
+    "fifth_ascent": "5th Ascent (all: 0, 0, +7, +5)",
+    "starlight_octaves": "Starlight Octaves (motif +1 oct only)",
+    "pendulum_fourth": "Pendulum 4th (all: 0, -5, 0, -5)",
+    "pendulum_minor_third": "Pendulum b3 (all: 0, -3, 0, -3)",
+    "high_low_contrast": "High/Low Contrast (-1 oct -> +5)",
+}
+
+KEY_SHIFT_TARGETS: tuple[str, ...] = ("both", "motif", "chords")
+KEY_SHIFT_TARGET_LABELS: dict[str, str] = {
+    "both": "Motifs & Chords",
+    "motif": "Motifs Only",
+    "chords": "Chords Only",
 }
 
 # Macro arrangement energy arcs (~arc)
-ARC_SHAPES: dict[str, tuple[tuple[float, float, float, float], float]] = {
+ARC_SHAPES: dict[str, tuple[tuple[float, ...], float]] = {
     "bloom_valley": ((0.74, 1.00, 0.42, 0.84), 6.0),
     "tidal_swell": ((0.68, 0.96, 1.00, 0.44), 6.5),
     "cathedral_breath": ((0.78, 0.44, 0.88, 1.00), 7.0),
@@ -337,6 +401,12 @@ ARC_SHAPES: dict[str, tuple[tuple[float, float, float, float], float]] = {
     "horizon_tide": ((0.70, 0.88, 0.44, 1.00), 6.5),
     "abyssal_tide": ((0.58, 0.84, 0.36, 0.94), 9.0),
     "shadow_drift": ((0.64, 0.38, 0.78, 0.96), 8.5),
+    "still_horizon": ((0.80, 0.80, 0.80, 0.80), 6.0),
+    "slow_exhale": ((0.86, 0.62, 0.44, 0.66), 12.0),
+    "inhale_exhale": ((0.56, 0.96, 0.56, 0.96), 8.0),
+    "radiant_plateau": ((0.76, 0.92, 1.00, 0.88), 5.5),
+    "quick_pulse_arc": ((0.66, 1.00, 0.52, 0.92), 3.0),
+    "long_odyssey": ((0.60, 0.78, 1.00, 0.64, 0.40, 0.72, 0.94, 0.56), 10.0),
 }
 
 ENERGY_ARC_LABELS: dict[str, str] = {
@@ -348,6 +418,12 @@ ENERGY_ARC_LABELS: dict[str, str] = {
     "horizon_tide": "Horizon Tide (rise -> dip -> peak)",
     "abyssal_tide": "Abyssal Tide (deep quiet -> surge)",
     "shadow_drift": "Shadow Drift (hush -> slow swell)",
+    "still_horizon": "Still Horizon (flat, no swell)",
+    "slow_exhale": "Slow Exhale (long fade -> soft return)",
+    "inhale_exhale": "Inhale Exhale (gentle 2-step tide)",
+    "radiant_plateau": "Radiant Plateau (sustained bright lift)",
+    "quick_pulse_arc": "Quick Pulse (faster breathing swells)",
+    "long_odyssey": "Long Odyssey (8-block cinematic arc)",
 }
 
 # --- Moods, Voices, Registers & Cadences ---

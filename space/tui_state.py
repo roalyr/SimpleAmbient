@@ -22,6 +22,7 @@ from library import (  # noqa: E402
     CHORD_CADENCES,
     CHORD_REGISTERS,
     CHORD_VOICES,
+    KEY_SHIFT_TARGETS,
     LAYER_BAND_MAP,
     LAYER_NAMES,
     MOOD_NAMES,
@@ -168,6 +169,7 @@ class PatchState:
     root_midi: int = 38
     bpm: int = 60
     arc_name: str = "steady_horizon"
+    key_shift_target: str = "both"
     energy_name: str = "tidal_swell"
     space_size: float = 0.88
     space_damp: float = 0.28
@@ -256,6 +258,7 @@ class PatchState:
             root_midi=self.root_midi,
             bpm=self.bpm,
             arc_name=self.arc_name,
+            key_shift_target=self.key_shift_target,
             energy_name=self.energy_name,
             space_size=self.space_size,
             space_damp=self.space_damp,
@@ -321,11 +324,11 @@ class PatchState:
             include_motif = roll >= 0.68
             style_pref = "motif"
             arc_pool: tuple[str, ...] = (
-                ("obsidian_stillness", "dark_undertow", "creeping_halfstep", "phrygian_shadow")
+                ("obsidian_stillness", "dark_undertow", "creeping_halfstep", "pendulum_minor_third", "phrygian_shadow")
                 if scale_name == "phrygian"
-                else ("obsidian_stillness", "dark_undertow", "creeping_halfstep")
+                else ("obsidian_stillness", "dark_undertow", "creeping_halfstep", "pendulum_minor_third")
             )
-            energy_pool = ("abyssal_tide", "shadow_drift", "deep_emergence")
+            energy_pool = ("abyssal_tide", "shadow_drift", "deep_emergence", "slow_exhale", "still_horizon")
             follow_bass_prob = 0.65
             chord_voice_pool: tuple[str, ...] = ("brass", "swell", "organ")
             chord_reg_pool: tuple[str, ...] = ("low_warm", "low_warm", "mid_open")
@@ -341,8 +344,8 @@ class PatchState:
             include_chords = 0.34 <= roll < 0.84
             include_motif = roll >= 0.70
             style_pref = "motif"
-            arc_pool = ("obsidian_stillness", "dark_undertow", "steady_horizon", "drop_fourth")
-            energy_pool = ("abyssal_tide", "deep_emergence", "tidal_swell")
+            arc_pool = ("obsidian_stillness", "dark_undertow", "steady_horizon", "drop_fourth", "pendulum_minor_third", "pendulum_fourth")
+            energy_pool = ("abyssal_tide", "deep_emergence", "tidal_swell", "slow_exhale", "long_odyssey")
             follow_bass_prob = 0.64
             chord_voice_pool = ("brass", "swell", "organ", "keys")
             chord_reg_pool = ("low_warm", "low_warm", "mid_open")
@@ -358,8 +361,8 @@ class PatchState:
             include_chords = roll < 0.72
             include_motif = True
             style_pref = "arp"
-            arc_pool = ("drop_fourth", "fifth_descent", "subdominant_wave", "octave_depth")
-            energy_pool = ("orbital_wave", "bloom_valley", "horizon_tide")
+            arc_pool = ("drop_fourth", "fifth_descent", "subdominant_wave", "octave_depth", "rising_fourth", "pendulum_fourth", "fifth_ascent")
+            energy_pool = ("orbital_wave", "bloom_valley", "horizon_tide", "quick_pulse_arc", "radiant_plateau")
             follow_bass_prob = 0.85
             chord_voice_pool = ("keys", "brass", "swell", "organ", "glass")
             chord_reg_pool = ("mid_open", "mid_open", "low_warm", "high_airy")
@@ -375,8 +378,8 @@ class PatchState:
             include_chords = roll < 0.92
             include_motif = roll < 0.66 or roll >= 0.92
             style_pref = "motif"
-            arc_pool = ("drop_fourth", "fifth_descent", "subdominant_wave", "stepwise_drift")
-            energy_pool = ("cathedral_breath", "bloom_valley", "tidal_swell")
+            arc_pool = ("drop_fourth", "fifth_descent", "subdominant_wave", "stepwise_drift", "rising_fourth", "fifth_ascent", "whole_step_lift")
+            energy_pool = ("cathedral_breath", "bloom_valley", "tidal_swell", "long_odyssey", "inhale_exhale")
             follow_bass_prob = 0.88
             chord_voice_pool = ("organ", "brass", "swell", "glass", "keys")
             chord_reg_pool = ("mid_open", "low_warm", "high_airy")
@@ -392,8 +395,8 @@ class PatchState:
             include_chords = roll < 0.82
             include_motif = roll < 0.64 or roll >= 0.82
             style_pref = "arp" if rng.random() < 0.32 else "motif"
-            arc_pool = ("octave_depth", "drop_fourth", "steady_horizon", "stepwise_drift")
-            energy_pool = ("bloom_valley", "horizon_tide", "tidal_swell")
+            arc_pool = ("octave_depth", "drop_fourth", "steady_horizon", "stepwise_drift", "starlight_octaves", "rising_fourth", "whole_step_lift", "high_low_contrast")
+            energy_pool = ("bloom_valley", "horizon_tide", "tidal_swell", "radiant_plateau", "inhale_exhale")
             follow_bass_prob = 0.82
             chord_voice_pool = ("glass", "keys", "swell", "organ", "brass")
             chord_reg_pool = ("high_airy", "high_airy", "mid_open")
@@ -409,8 +412,8 @@ class PatchState:
             include_chords = 0.12 <= roll < 0.86
             include_motif = roll >= 0.40
             style_pref = "motif"
-            arc_pool = ("steady_horizon", "octave_depth", "drop_fourth", "stepwise_drift")
-            energy_pool = ("tidal_swell", "deep_emergence", "horizon_tide")
+            arc_pool = ("steady_horizon", "octave_depth", "drop_fourth", "stepwise_drift", "pendulum_fourth", "chromatic_lift", "starlight_octaves")
+            energy_pool = ("tidal_swell", "deep_emergence", "horizon_tide", "still_horizon", "slow_exhale", "long_odyssey")
             follow_bass_prob = 0.78
             chord_voice_pool = gr.CHORD_VOICES
             chord_reg_pool = ("low_warm", "mid_open", "high_airy")
@@ -609,6 +612,17 @@ class PatchState:
         # Extract ~blocks, ~arc, ~chords, ~motif with line spans
         _b_active, b_block, b_spans = _extract_block_with_spans(text, "blocks")
         consumed_lines.update(b_spans)
+        if b_block is not None:
+            sc_m = re.search(r"\bshiftChords\s*:\s*(true|false)", b_block)
+            sm_m = re.search(r"\bshiftMotif\s*:\s*(true|false)", b_block)
+            sc_val = (sc_m.group(1) == "true") if sc_m else True
+            sm_val = (sm_m.group(1) == "true") if sm_m else True
+            if not sc_val and sm_val:
+                state.key_shift_target = "motif"
+            elif sc_val and not sm_val:
+                state.key_shift_target = "chords"
+            else:
+                state.key_shift_target = "both"
         _a_active, a_block, a_spans = _extract_block_with_spans(text, "arc")
         consumed_lines.update(a_spans)
 
@@ -708,7 +722,7 @@ class PatchState:
 
     def _refresh_layers(self, only_inactive: bool = False) -> None:
         semis, _octs = gr.BLOCK_ARCS[self.arc_name]
-        min_semi = min(semis)
+        min_semi = min(semis) if self.key_shift_target in ("both", "chords") else 0
         root = self.root_hz
         for lname in LAYER_NAMES:
             cur = self.layers.get(lname)
@@ -778,6 +792,11 @@ class PatchState:
 
     def cycle_blocks_arc(self, delta: int) -> None:
         self.arc_name = _cycle_tuple(ARC_NAMES, self.arc_name, delta)
+        self.custom_blocks_block = None
+        self.dirty = True
+
+    def cycle_key_shift_target(self, delta: int) -> None:
+        self.key_shift_target = _cycle_tuple(KEY_SHIFT_TARGETS, self.key_shift_target, delta)
         self.custom_blocks_block = None
         self.dirty = True
 
@@ -920,7 +939,7 @@ class PatchState:
     def _render_generated_chords(self) -> tuple[list[str], str, int]:
         scale = gr.SCALES[self.scale_name]
         semis, _motif_octs = gr.BLOCK_ARCS[self.arc_name]
-        min_semi = min(semis)
+        min_semi = min(semis) if self.key_shift_target in ("both", "chords") else 0
         c_rng = random.Random(
             f"{self.seed}:tui_chords:{self.scale_name}:{self.chord_prog_idx}:{self.chord_voice}:{self.chord_register}:{self.chord_cadence}"
         )
@@ -1000,7 +1019,9 @@ class PatchState:
     def _render_generated_macro(self, chord_cycle_beats: int) -> tuple[str, str]:
         semis, motif_octs = gr.BLOCK_ARCS[self.arc_name]
         energy_vals, arc_glide = gr.ARC_SHAPES[self.energy_name]
-        shift_layers = "true" if any(s != 0 for s in semis) else "false"
+        shift_chords = self.key_shift_target in ("both", "chords")
+        shift_motif = self.key_shift_target in ("both", "motif")
+        shift_layers = "true" if (shift_chords and any(s != 0 for s in semis)) else "false"
         if self.chords_enabled:
             block_beats = max(8, chord_cycle_beats)
             while (block_beats * 60.0 / self.bpm) < 16.0:
@@ -1012,9 +1033,14 @@ class PatchState:
         semis_str = "[" + ", ".join(str(x) for x in semis) + "]"
         octs_str = "[" + ", ".join(str(x) for x in motif_octs) + "]"
         energy_str = "[" + ", ".join(gr.fmt(e) for e in energy_vals) + "]"
+        extra_target = ""
+        if self.key_shift_target != "both":
+            sc_str = "true" if shift_chords else "false"
+            sm_str = "true" if shift_motif else "false"
+            extra_target = f", shiftChords: {sc_str}, shiftMotif: {sm_str}"
         blocks_line = (
             f"~blocks.value(semis: {semis_str}, motifOcts: {octs_str}, "
-            f"blockBeats: {block_beats}, shiftLayers: {shift_layers});"
+            f"blockBeats: {block_beats}, shiftLayers: {shift_layers}{extra_target});"
         )
         arc_line = f"~arc.value(energy: {energy_str}, glide: {gr.fmt(arc_glide, 1)});"
         return blocks_line, arc_line

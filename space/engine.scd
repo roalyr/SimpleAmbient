@@ -34,6 +34,8 @@ s.waitForBoot({
     ~blockOctsList = [0];
     ~blockBeats = 24.0;
     ~blockShiftLayers = false;
+    ~blockShiftChords = true;
+    ~blockShiftMotif = true;
     ~blockSemi = 0;
     ~blockMotifOct = 0;
 
@@ -770,7 +772,7 @@ s.waitForBoot({
                     };
                 };
             }),
-            \ctranspose, Pfunc({ ~blockSemi + ~blockMotifOct }),
+            \ctranspose, Pfunc({ (if (~blockShiftMotif) { ~blockSemi } { 0 }) + ~blockMotifOct }),
             \dur, Pseq(dList, inf),
             \amp, Pfunc({
                 if (~arcActive) {
@@ -855,7 +857,7 @@ s.waitForBoot({
                 };
                 ch;
             }),
-            \ctranspose, Pfunc({ ~blockSemi }),
+            \ctranspose, Pfunc({ if (~blockShiftChords) { ~blockSemi } { 0 } }),
             \dur, Pseq(dList.rotate(chordStep), inf),
             \amp, Pfunc({
                 if (~arcActive) {
@@ -894,7 +896,7 @@ s.waitForBoot({
         };
     };
 
-    ~blocks = { |semis, motifOcts, blockBeats=16, shiftLayers=true|
+    ~blocks = { |semis, motifOcts, blockBeats=16, shiftLayers=true, shiftChords=true, shiftMotif=true|
         var sList, oList;
         sList = (semis ?? { [0, 0, -5, 0] }).asArray;
         if (sList.isEmpty) { sList = [0]; };
@@ -905,6 +907,8 @@ s.waitForBoot({
         ~blockOctsList = oList;
         ~blockBeats = blockBeats.asFloat.clip(4.0, 256.0);
         ~blockShiftLayers = shiftLayers;
+        ~blockShiftChords = shiftChords;
+        ~blockShiftMotif = shiftMotif;
         ~blockSemi = sList[0];
         ~blockMotifOct = oList[0];
         if (~pendingSynths.notNil) {
@@ -933,9 +937,10 @@ s.waitForBoot({
         };
     };
 
-    ~startMacroRoutine = {
+    ~startMacroRoutine = { |startIdx=0|
+        var idx = startIdx;
         Routine({
-            var idx = if (~resumePos) { ~savedMacroIdx } { 0 }, blockCount;
+            var blockCount;
             loop {
                 ~savedMacroIdx = idx;
                 if (~blocksActive) {
@@ -987,6 +992,8 @@ s.waitForBoot({
                     blockOctsList: ~blockOctsList,
                     blockBeats: ~blockBeats,
                     blockShiftLayers: ~blockShiftLayers,
+                    blockShiftChords: ~blockShiftChords,
+                    blockShiftMotif: ~blockShiftMotif,
                     blockSemi: ~blockSemi,
                     blockMotifOct: ~blockMotifOct,
                     arcActive: ~arcActive,
@@ -1004,6 +1011,8 @@ s.waitForBoot({
                 ~blockOctsList = [0];
                 ~blockBeats = 24.0;
                 ~blockShiftLayers = false;
+                ~blockShiftChords = true;
+                ~blockShiftMotif = true;
                 ~blockSemi = 0;
                 ~blockMotifOct = 0;
                 ~arcActive = false;
@@ -1019,29 +1028,37 @@ s.waitForBoot({
                 ~pendingMotifFns = List.new;
                 ~pendingSpace = ~defaultSpace.copy;
                 ok = true;
+                ~resumePos = preservePos;
                 try {
                     compiled.value;
                 } { |err|
                     ok = false;
                     ("SPACE_PATCH_ERROR: " ++ err.errorString ++ " (keeping previous sound)").postln;
                 };
+                ~resumePos = false;
 
                 if (ok) {
                     oldSynths = ~activeSynths;
                     oldPlayers = ~activePlayers;
-                    ~activeSynths = ~pendingSynths;
-                    ~updateLayerStates.value(~activeSynths);
-                    ~applySpace.value(~pendingSpace);
-
                     if (preservePos.not) {
                         ~savedMacroIdx = 0;
                         ~savedChordStep = 0;
                     };
-                    ~resumePos = preservePos;
+                    if (~blocksActive) {
+                        ~blockSemi = ~blockSemisList.wrapAt(~savedMacroIdx);
+                        ~blockMotifOct = ~blockOctsList.wrapAt(~savedMacroIdx);
+                    };
+                    if (~arcActive) {
+                        ~arcEnergy = ~arcEnergyList.wrapAt(~savedMacroIdx);
+                    };
+                    ~activeSynths = ~pendingSynths;
+                    ~updateLayerStates.value(~activeSynths);
+                    ~applySpace.value(~pendingSpace);
+
                     ~macroRoutine = nil;
                     newPlayers = List.new;
                     if (~blocksActive or: { ~arcActive }) {
-                        ~macroRoutine = ~startMacroRoutine.value;
+                        ~macroRoutine = ~startMacroRoutine.value(~savedMacroIdx);
                         newPlayers.add(~macroRoutine);
                     };
                     if (~pendingChordFn.notNil) {
@@ -1050,7 +1067,6 @@ s.waitForBoot({
                     ~pendingMotifFns.do({ |fn|
                         newPlayers.add(fn.value);
                     });
-                    ~resumePos = false;
                     ~activePlayers = newPlayers;
 
                     ~pendingSynths = nil;
@@ -1073,6 +1089,8 @@ s.waitForBoot({
                     ~blockOctsList = prevState[\blockOctsList];
                     ~blockBeats = prevState[\blockBeats];
                     ~blockShiftLayers = prevState[\blockShiftLayers];
+                    ~blockShiftChords = prevState[\blockShiftChords];
+                    ~blockShiftMotif = prevState[\blockShiftMotif];
                     ~blockSemi = prevState[\blockSemi];
                     ~blockMotifOct = prevState[\blockMotifOct];
                     ~arcActive = prevState[\arcActive];
@@ -1176,9 +1194,7 @@ s.waitForBoot({
                                         ~activePlayers.remove(~macroRoutine);
                                     };
                                     ~savedMacroIdx = ~savedMacroIdx + 1;
-                                    ~resumePos = true;
-                                    ~macroRoutine = ~startMacroRoutine.value;
-                                    ~resumePos = false;
+                                    ~macroRoutine = ~startMacroRoutine.value(~savedMacroIdx);
                                     ~activePlayers.add(~macroRoutine);
                                 };
                             };

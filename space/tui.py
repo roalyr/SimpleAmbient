@@ -233,6 +233,18 @@ def build_rows() -> list[Row]:
         ),
         Row(
             "field",
+            "Shift Target",
+            lambda s: (
+                "Custom"
+                if s.custom_blocks_block is not None
+                else lib.KEY_SHIFT_TARGET_LABELS.get(s.key_shift_target, s.key_shift_target)
+            ),
+            lambda s, d: s.cycle_key_shift_target(d),
+            replaces_custom_fn=lambda s: "blocks" if s.custom_blocks_block is not None else None,
+            hint="Which parts follow Key Shifts: Motifs & Chords / Motifs Only / Chords Only",
+        ),
+        Row(
+            "field",
             "Dynamics",
             lambda s: ("Custom" if s.custom_arc_block is not None else lib.ENERGY_ARC_LABELS.get(s.energy_name, _humanize_id(s.energy_name))),
             lambda s, d: s.cycle_energy_arc(d),

@@ -34,10 +34,12 @@ All live edits crossfade smoothly over 2.5s. Syntax errors keep the previous sou
 | `Lt/Rt` | Adjust value / pick slot texture | `.` | Restart loop |
 | `+/-` (`[`/`]`) | Slot volume / fine step | `Tab` | Jump to next block |
 | `Enter` | Toggle ON/OFF / step | `m` | Mute / unmute app |
-| `r` | New random seed | `w` | Render WAV (default: 1 loop) |
+| `r` | New random seed | `w` | Render WAV (+ optional OGG) |
 | `p` (`Bksp`) | Back / undo | `l` / `s` / `e` / `q` | Load / Save / Edit / Quit |
 
 - Header shows live loop position (`Block`, `Dyn %`, `Chord`).
+- `Shift Target` chooses which parts follow `Key Shifts`; `Dyn Smooth` adjusts cross-block dynamics glide (`Standard` / `Smooth` / `Ultra Smooth`).
+- `[w]` defaults to 1 full loop and can also convert the WAV to `.ogg` (`Low` / `Medium` / `High` via `libsndfile`, or `oggenc`/`ffmpeg` fallback).
 - Changes autosave to `.tui_session.scd` and preserve playback position on individual tweaks.
 - Hand-edited blocks saved via `[e]` are auto-detected as `Custom` and preserved untouched.
 
@@ -61,8 +63,8 @@ Comment a line with `//` to mute it. Knobs are mostly `0.0..1.0`; `freq` is Hz.
 | --- | --- | --- |
 | `~space.value(...)` | Master reverb & width | `size`, `damp`, `mix`, `width`, `level` |
 | `~bpm.value(bpm)` | Tempo | `bpm` (default `60`) |
-| `~blocks.value(...)` | Key/octave shifts per block | `semis`, `motifOcts`, `blockBeats`, `shiftLayers` |
-| `~arc.value(...)` | Global dynamics tide | `energy`, `glide` |
+| `~blocks.value(...)` | Key/octave shifts per block | `semis`, `motifOcts`, `blockBeats`, `shiftLayers`, `shiftChords`, `shiftMotif` |
+| `~arc.value(...)` | Global dynamics tide | `energy`, `glide` (`0.5..60s`) |
 | `~void` / `~abyss` / `~pulse` | Low textures | `freq`, `level`, `followChords`, ... |
 | `~nebula` / `~choir` | Mid textures | `freq`, `drift`, `level`, ... |
 | `~solarWind` / `~comet` | Air textures | `tone`/`speed`, `gust`/`tail`, `level` |

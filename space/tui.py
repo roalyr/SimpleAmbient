@@ -30,6 +30,7 @@ import shutil
 import subprocess
 import sys
 import textwrap
+import threading
 import time
 from typing import Callable
 
@@ -37,6 +38,7 @@ _SPACE_DIR = str(Path(__file__).resolve().parent)
 if _SPACE_DIR not in sys.path:
     sys.path.insert(0, _SPACE_DIR)
 
+from audio_convert import OGG_QUALITY_OPTIONS, convert_wav_to_ogg  # noqa: E402
 import generate_random as gr  # noqa: E402
 import library as lib  # noqa: E402
 import tui_state as ts  # noqa: E402
@@ -488,6 +490,10 @@ class SpaceTUI:
         self.rec_end_at = 0.0
         self.rec_total_sec = 0.0
         self.rec_out_name = ""
+        self.rec_ogg_idx: int = 0
+        self.rec_ogg_quality: float | None = None
+        self.ogg_converting: bool = False
+        self.ogg_result: tuple[bool, str, str] | None = None
         self.last_telem_poll = 0.0
         self.status_msg = "Ready. Up/Down selects, Left/Right adjusts."
         self.status_until = 0.0
@@ -562,6 +568,8 @@ class SpaceTUI:
             rem = max(0, int(round(self.rec_end_at - time.monotonic())))
             elapsed = max(0, int(round(self.rec_total_sec)) - rem)
             return f"REC {elapsed}/{int(round(self.rec_total_sec))}s", self._attr(5, curses.A_BOLD)
+        if self.ogg_converting:
+            return "OGG...", self._attr(4, curses.A_BOLD)
         if self.pending_write:
             return "SYNCING", self._attr(4, curses.A_BOLD)
         if self.paused:
@@ -583,21 +591,45 @@ class SpaceTUI:
         return "LIVE", self._attr(3, curses.A_BOLD)
 
     def _poll_telemetry(self) -> bool:
+        changed = self.rec_active or self.ogg_converting or (self.ogg_result is not None)
+        if self.ogg_result is not None:
+            ok, ogg_name, err = self.ogg_result
+            self.ogg_result = None
+            self.ogg_converting = False
+            if ok:
+                self.set_status(f"Rendered -> recordings/{self.rec_out_name} + {ogg_name}", 6.0)
+            else:
+                self.set_status(f"WAV ok ({self.rec_out_name}), OGG failed: {err}", 6.0)
+            changed = True
+
         if self.engine_log is None or not self.engine_log.exists():
-            return self.rec_active
+            return changed
         try:
             tail = self.engine_log.read_text(encoding="utf-8", errors="replace")[-4096:]
         except OSError:
-            return self.rec_active
+            return changed
 
-        changed = self.rec_active
         # Recording completion check (scan full tail so patch reloads don't hide it)
         if self.rec_active:
             done_idx = tail.rfind("SPACE_REC_DONE:")
             start_idx = tail.rfind("SPACE_REC_START:")
             if done_idx > start_idx and done_idx != -1:
                 self.rec_active = False
-                self.set_status(f"Rendered -> recordings/{self.rec_out_name}", 5.0)
+                if self.rec_ogg_quality is not None:
+                    wav_path = self.recordings_dir / self.rec_out_name
+                    ogg_path = wav_path.with_suffix(".ogg")
+                    ogg_name = ogg_path.name
+                    q = self.rec_ogg_quality
+                    self.ogg_converting = True
+                    self.set_status(f"WAV done -> converting to recordings/{ogg_name}...", 10.0)
+
+                    def _worker() -> None:
+                        ok, err = convert_wav_to_ogg(wav_path, ogg_path, q)
+                        self.ogg_result = (ok, ogg_name, err)
+
+                    threading.Thread(target=_worker, daemon=True).start()
+                else:
+                    self.set_status(f"Rendered -> recordings/{self.rec_out_name}", 5.0)
                 changed = True
 
         # Only parse loop positions emitted after the most recent patch load
@@ -905,6 +937,9 @@ class SpaceTUI:
         if self.rec_active:
             self.set_status("Recording already in progress...", 3.0)
             return
+        if self.ogg_converting:
+            self.set_status("OGG conversion in progress...", 3.0)
+            return
         if self.paused:
             self.set_status("Playback is paused — press [Space] to resume before rendering.", 4.0)
             return
@@ -923,18 +958,19 @@ class SpaceTUI:
         loop_sec = self.state.full_loop_seconds()
         name_buf = list(default_name)
         sec_buf = list(str(loop_sec))
-        focus = 0  # 0=filename, 1=seconds
+        ogg_idx = self.rec_ogg_idx
+        focus = 0  # 0=filename, 1=seconds, 2=also ogg
 
         self.stdscr.nodelay(False)
         try:
-            curses.curs_set(1)
-        except curses.error:
-            pass
-        try:
             while True:
+                try:
+                    curses.curs_set(1 if focus in (0, 1) else 0)
+                except curses.error:
+                    pass
                 max_y, max_x = self.stdscr.getmaxyx()
-                box_w = min(max(40, max_x - 6), 68)
-                box_h = 9
+                box_w = min(max(44, max_x - 6), 68)
+                box_h = 11
                 sy = max(0, (max_y - box_h) // 2)
                 sx = max(0, (max_x - box_w) // 2)
                 win = curses.newwin(box_h, box_w, sy, sx)
@@ -953,28 +989,40 @@ class SpaceTUI:
                 if 12 + 12 < box_w - 2:
                     safe_addstr(win, 3, 24, f"(1 loop = {loop_sec}s)", curses.A_DIM)
 
+                _ogg_key, ogg_label, ogg_q = OGG_QUALITY_OPTIONS[ogg_idx]
+                ogg_disp = f"< {ogg_label} >"
+                safe_addstr(win, 4, 2, "Also OGG: ", self._attr(1, curses.A_BOLD) if focus == 2 else 0)
+                safe_addstr(win, 4, 12, ogg_disp.ljust(min(24, field_w)), curses.A_REVERSE if focus == 2 else 0)
+
                 preview_name = name_str.strip()
                 if preview_name:
                     if not preview_name.endswith(".wav"):
                         preview_name += ".wav"
                     preview_name = Path(preview_name).name
                     exists = (self.recordings_dir / preview_name).exists()
-                    target_msg = f"Target: recordings/{preview_name}" + (" [EXISTS - will overwrite]" if exists else "")
-                    safe_addstr(win, 5, 2, target_msg, self._attr(4) if exists else curses.A_DIM)
+                    ogg_suffix = f" + {Path(preview_name).stem}.ogg" if ogg_q is not None else ""
+                    target_msg = f"Target: recordings/{preview_name}{ogg_suffix}" + (" [EXISTS - overwrite]" if exists else "")
+                    safe_addstr(win, 6, 2, target_msg, self._attr(4) if exists else curses.A_DIM)
 
-                safe_addstr(win, 7, 2, "[Tab/Up/Dn] Field  [Enter] Render  [Esc] Cancel", curses.A_DIM)
+                safe_addstr(win, 8, 2, "[Tab/Up/Dn] Field  [L/R] OGG  [Enter] Render  [Esc] Cancel", curses.A_DIM)
                 try:
                     if focus == 0:
                         win.move(2, 12 + min(len(name_str[-field_w:]), field_w - 1))
-                    else:
+                    elif focus == 1:
                         win.move(3, 12 + min(len(sec_str), 9))
                 except curses.error:
                     pass
                 win.refresh()
 
                 ch = win.getch()
-                if ch in (9, curses.KEY_UP, curses.KEY_DOWN):
-                    focus = 1 - focus
+                if ch in (9, curses.KEY_DOWN):
+                    focus = (focus + 1) % 3
+                elif ch == curses.KEY_UP:
+                    focus = (focus - 1) % 3
+                elif focus == 2 and ch in (curses.KEY_LEFT, ord("h"), ord("-")):
+                    ogg_idx = (ogg_idx - 1) % len(OGG_QUALITY_OPTIONS)
+                elif focus == 2 and ch in (curses.KEY_RIGHT, ord("l"), ord("+"), ord(" ")):
+                    ogg_idx = (ogg_idx + 1) % len(OGG_QUALITY_OPTIONS)
                 elif ch in (10, 13, curses.KEY_ENTER):
                     fname = "".join(name_buf).strip()
                     if not fname:
@@ -1006,7 +1054,10 @@ class SpaceTUI:
                         self.rec_total_sec = sec
                         self.rec_end_at = time.monotonic() + sec
                         self.rec_out_name = fname
-                        self.set_status(f"Rendering {int(round(sec))}s -> recordings/{fname}...", 4.5)
+                        self.rec_ogg_idx = ogg_idx
+                        self.rec_ogg_quality = ogg_q
+                        ogg_note = f" + .ogg" if ogg_q is not None else ""
+                        self.set_status(f"Rendering {int(round(sec))}s -> recordings/{fname}{ogg_note}...", 4.5)
                     except OSError as exc:
                         self.set_status(f"Render trigger failed: {exc}", 5.0)
                     return

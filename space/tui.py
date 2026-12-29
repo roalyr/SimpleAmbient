@@ -413,7 +413,7 @@ def build_rows() -> list[Row]:
                     or s.texture_slots[i] not in s.layers
                     or not s.layers[s.texture_slots[i]].enabled
                 ),
-                hint="Left/Right: pick texture | +/-: volume (0.00..1.00) | Space: mute",
+                hint="Left/Right: pick texture | +/-: volume (0.00..1.00) | Enter: mute/unmute",
             )
         )
 

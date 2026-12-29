@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import math
 from pathlib import Path
 import random
 import re
@@ -42,6 +43,8 @@ _FREQ_RE = re.compile(r"\bfreq\s*:\s*([0-9]+(?:\.[0-9]+)?)")
 _HEADER_META_RE = re.compile(
     r"Random Space Preset\s+—\s+seed:\s*([^|\s]+)\s*\|\s*mood:\s*([^|\s]+)\s*\|\s*key:\s*([A-G]#?)\s+([a-z_]+)\s*\|\s*bpm:\s*(\d+)"
 )
+_ROOT_HZ_HEADER_RE = re.compile(r"\|\s*root:\s*([0-9]+(?:\.[0-9]+)?)\s*Hz")
+_TEX_MASTER_VOL_RE = re.compile(r"^//\s*Texture Master Vol:\s*(\d+)%\s*$", re.MULTILINE)
 _SPACE_RE = re.compile(r"^\s*~space\.value\(([^)]*)\)\s*;", re.MULTILINE)
 _BPM_RE = re.compile(r"^\s*~bpm\.value\(\s*([0-9]+(?:\.[0-9]+)?)\s*\)\s*;", re.MULTILINE)
 _BLOCKS_RE = re.compile(r"^\s*~blocks\.value\(([^)]*)\)\s*;", re.MULTILINE)
@@ -126,9 +129,7 @@ class LayerState:
 def available_motif_patterns(scale_name: str) -> list[tuple[str, str]]:
     """Return list of (style, pattern_name) valid for the given scale."""
     out: list[tuple[str, str]] = []
-    for p in gr.MOTIF_PATTERNS:
-        if scale_name == "phrygian" and p[3]:
-            continue
+    for p in gr.available_motifs_for_scale(scale_name):
         out.append(("motif", p[0]))
     for p in gr.ARP_PATTERNS:
         out.append(("arp", p[0]))
@@ -178,6 +179,7 @@ class PatchState:
     space_damp: float = 0.28
     space_mix: float = 0.68
     space_width: float = 1.08
+    space_level: float = 0.90
 
     # Chords
     chords_enabled: bool = True
@@ -268,6 +270,7 @@ class PatchState:
             space_damp=self.space_damp,
             space_mix=self.space_mix,
             space_width=self.space_width,
+            space_level=self.space_level,
             chords_enabled=self.chords_enabled,
             chord_prog_idx=self.chord_prog_idx,
             chord_voice=self.chord_voice,
@@ -310,178 +313,53 @@ class PatchState:
 
     @classmethod
     def from_seed(cls, seed: str, mood: str = "auto") -> "PatchState":
-        rng = random.Random(str(seed))
-        mood_name = gr.pick_mood(rng, mood)
-        scale_name = gr.pick_scale(rng, mood_name)
-        scale = gr.SCALES[scale_name]
-        is_dark = mood_name in ("dark", "monolith")
-
-        if mood_name == "dark":
-            root_midi = rng.randint(31, 41)
-            bpm = rng.randint(38, 58)
-            size = rng.uniform(0.88, 0.97)
-            damp = rng.uniform(0.46, 0.74)
-            mix = rng.uniform(0.68, 0.84)
-            width = rng.uniform(0.88, 1.16)
-            roll = rng.random()
-            include_chords = 0.36 <= roll < 0.84
-            include_motif = roll >= 0.68
-            style_pref = "motif"
-            follow_bass_prob = 0.65
-        elif mood_name == "monolith":
-            root_midi = rng.randint(32, 43)
-            bpm = rng.randint(44, 62)
-            size = rng.uniform(0.88, 0.96)
-            damp = rng.uniform(0.34, 0.62)
-            mix = rng.uniform(0.68, 0.82)
-            width = rng.uniform(0.94, 1.22)
-            roll = rng.random()
-            include_chords = 0.34 <= roll < 0.84
-            include_motif = roll >= 0.70
-            style_pref = "motif"
-            follow_bass_prob = 0.64
-        elif mood_name == "orbital":
-            root_midi = rng.randint(36, 45)
-            bpm = rng.randint(66, 94)
-            size = rng.uniform(0.76, 0.87)
-            damp = rng.uniform(0.26, 0.46)
-            mix = rng.uniform(0.50, 0.65)
-            width = rng.uniform(0.94, 1.18)
-            roll = rng.random()
-            include_chords = roll < 0.72
-            include_motif = True
-            style_pref = "arp"
-            follow_bass_prob = 0.85
-        elif mood_name == "cathedral":
-            root_midi = rng.randint(36, 45)
-            bpm = rng.randint(56, 76)
-            size = rng.uniform(0.85, 0.94)
-            damp = rng.uniform(0.18, 0.36)
-            mix = rng.uniform(0.64, 0.76)
-            width = rng.uniform(1.00, 1.26)
-            roll = rng.random()
-            include_chords = roll < 0.92
-            include_motif = roll < 0.66 or roll >= 0.92
-            style_pref = "motif"
-            follow_bass_prob = 0.88
-        elif mood_name == "starlight":
-            root_midi = rng.randint(36, 45)
-            bpm = rng.randint(60, 84)
-            size = rng.uniform(0.84, 0.93)
-            damp = rng.uniform(0.16, 0.30)
-            mix = rng.uniform(0.62, 0.75)
-            width = rng.uniform(1.02, 1.28)
-            roll = rng.random()
-            include_chords = roll < 0.82
-            include_motif = roll < 0.64 or roll >= 0.82
-            style_pref = "arp" if rng.random() < 0.32 else "motif"
-            follow_bass_prob = 0.82
-        else:  # drift
-            root_midi = rng.randint(35, 45)
-            bpm = rng.randint(50, 70)
-            size = rng.uniform(0.86, 0.94)
-            damp = rng.uniform(0.20, 0.44)
-            mix = rng.uniform(0.66, 0.78)
-            width = rng.uniform(0.98, 1.24)
-            roll = rng.random()
-            include_chords = 0.12 <= roll < 0.86
-            include_motif = roll >= 0.40
-            style_pref = "motif"
-            follow_bass_prob = 0.78
-
-        arc_pool = gr.block_arcs_for_mood(mood_name, scale_name)
-        energy_pool = gr.energy_arcs_for_mood(mood_name)
-        chord_voice_pool = gr.chord_voices_for_mood(mood_name)
-        chord_reg_pool = gr.registers_for_mood(mood_name)
-        cadence_pool = gr.cadences_for_mood(mood_name)
-
-        root = gr.midi_to_hz(root_midi)
-        tonal_root_midi = root_midi + 12 if root_midi < 35 else root_midi
-
-        chord_voice = rng.choice(chord_voice_pool)
-        chord_register = rng.choice(chord_reg_pool)
-        cadence_style = rng.choice(cadence_pool)
-
-        arc_name = rng.choice(arc_pool)
-        semis, motif_octs, _arc_moods = gr.BLOCK_ARCS[arc_name]
-        min_semi = min(semis)
-        min_motif_oct = min(motif_octs)
-
-        energy_name = rng.choice(energy_pool)
-
-        chosen, _companions = gr.pick_balanced_layers(rng, mood_name, scale_name)
-        active_weight = len(chosen) + (0.80 if include_chords else 0.0) + (0.40 if include_motif else 0.0)
-        level_scale = min(1.0, 3.8 / max(2.0, active_weight))
-
+        sc = gr.build_seed_scene(seed, mood=mood)
+        chosen_set = set(sc.chosen_layers)
         layers: dict[str, LayerState] = {}
-        for lname in chosen:
-            layers[lname] = _build_layer_state(
-                rng, lname, root, level_scale, include_chords, min_semi, chord_register, mood_name, True
+        for lname in LAYER_NAMES:
+            raw = sc.layer_calls[lname]
+            layers[lname] = LayerState(
+                name=lname,
+                band=LAYER_BAND_MAP[lname],
+                enabled=(lname in chosen_set),
+                raw_call=raw,
+                base_level=_extract_float(raw, "level", 0.20),
             )
 
-        # Populate remaining inactive layers in-key so unmuting any layer sounds clean
-        for lname in LAYER_NAMES:
-            if lname not in layers:
-                sub_rng = random.Random(f"{seed}:layer:{lname}")
-                layers[lname] = _build_layer_state(
-                    sub_rng, lname, root, 0.78, include_chords, min_semi, chord_register, mood_name, False
-                )
-
-        prog_name, _pstr, _cdstr, _cyc, _ca, _cr = gr.build_chords(
-            rng, tonal_root_midi, scale_name, scale, bpm, min_semi, chord_register, cadence_style, chord_voice, mood_name=mood_name
-        )
-        prog_names = [p[0] for p in gr.PROGRESSIONS_BY_SCALE[scale_name]]
-        chord_prog_idx = prog_names.index(prog_name)
-        c_level = rng.uniform(0.065, 0.092) * max(0.86, level_scale)
-        c_tone = rng.uniform(0.16, 0.42) if is_dark else rng.uniform(0.36, 0.66)
-        follow_bass = rng.random() < follow_bass_prob
-
-        pat_name, _nstr, _mdstr, motif_voice_raw, _mr, m_style, _oct = gr.build_motif(
-            rng, tonal_root_midi, scale_name, scale, bpm, style_pref, chord_voice, mood_name, min_motif_oct
-        )
-        motif_voice = motif_voice_raw.lstrip("\\")
-        m_tone = rng.uniform(0.14, 0.40) if is_dark else rng.uniform(0.34, 0.68)
-        if motif_voice in ("swell", "glass", "brass", "organ"):
-            m_level = rng.uniform(0.085, 0.120)
-        elif motif_voice in ("pluck", "keys"):
-            m_level = rng.uniform(0.095, 0.135) if m_style == "arp" else rng.uniform(0.105, 0.145)
-        else:
-            m_level = rng.uniform(0.105, 0.145) if m_style == "arp" else rng.uniform(0.120, 0.165)
-        m_level *= max(0.88, level_scale)
-        m_pan = rng.uniform(0.38, 0.74)
-        follow_chords = rng.random() < 0.85
-
         state = cls(
-            seed=str(seed),
-            source=f"seed:{seed}",
+            seed=sc.seed,
+            source=f"seed:{sc.seed}",
             dirty=False,
-            mood=mood_name,
-            scale_name=scale_name,
-            root_midi=root_midi,
-            bpm=bpm,
-            arc_name=arc_name,
-            energy_name=energy_name,
-            space_size=round(size, 2),
-            space_damp=round(damp, 2),
-            space_mix=round(mix, 2),
-            space_width=round(width, 2),
-            chords_enabled=include_chords,
-            chord_prog_idx=chord_prog_idx,
-            chord_voice=chord_voice,
-            chord_register=chord_register,
-            chord_cadence=cadence_style,
-            chord_level=round(c_level, 3),
-            chord_tone=round(c_tone, 2),
-            follow_bass=follow_bass,
+            mood=sc.mood,
+            scale_name=sc.scale_name,
+            root_midi=sc.root_midi,
+            bpm=sc.bpm,
+            arc_name=sc.arc_name,
+            key_shift_target=sc.key_shift_target,
+            energy_name=sc.energy_name,
+            dynamics_smoothness=sc.dynamics_smoothness,
+            space_size=sc.space_size,
+            space_damp=sc.space_damp,
+            space_mix=sc.space_mix,
+            space_width=sc.space_width,
+            space_level=0.90,
+            chords_enabled=sc.include_chords,
+            chord_prog_idx=sc.chord_prog_idx,
+            chord_voice=sc.chord_voice,
+            chord_register=sc.chord_register,
+            chord_cadence=sc.chord_cadence,
+            chord_level=sc.chord_level,
+            chord_tone=sc.chord_tone,
+            follow_bass=sc.follow_bass,
             custom_chords_block=None,
-            motif_enabled=include_motif,
-            motif_style=m_style,
-            motif_pat_name=pat_name,
-            motif_voice=motif_voice,
-            motif_level=round(m_level, 3),
-            motif_tone=round(m_tone, 2),
-            motif_pan=round(m_pan, 2),
-            follow_chords=follow_chords,
+            motif_enabled=sc.include_motif,
+            motif_style=sc.motif_style,
+            motif_pat_name=sc.motif_pat_name,
+            motif_voice=sc.motif_voice,
+            motif_level=sc.motif_level,
+            motif_tone=sc.motif_tone,
+            motif_pan=sc.motif_pan,
+            follow_chords=sc.follow_chords,
             custom_motif_block=None,
             texture_master_vol=1.0,
             layers=layers,
@@ -501,9 +379,15 @@ class PatchState:
             state.source = path.name
             if scale_name in gr.SCALES:
                 state.scale_name = scale_name
-            if key_name in NOTE_TO_PC:
+            root_hz_m = _ROOT_HZ_HEADER_RE.search(text)
+            if root_hz_m:
+                try:
+                    rhz = max(20.0, float(root_hz_m.group(1)))
+                    state.root_midi = int(round(69.0 + 12.0 * math.log2(rhz / 440.0)))
+                except ValueError:
+                    pass
+            elif key_name in NOTE_TO_PC:
                 pc = NOTE_TO_PC[key_name]
-                # Keep octave near existing root_midi
                 base_oct = (state.root_midi // 12) * 12
                 cand = base_oct + pc
                 if cand < 31:
@@ -521,7 +405,6 @@ class PatchState:
                 except ValueError:
                     pass
             if freqs:
-                import math
                 low_hz = max(28.0, min(freqs))
                 inferred = int(round(69 + 12 * math.log2(low_hz / 440.0)))
                 while inferred < 31:
@@ -540,6 +423,14 @@ class PatchState:
                 ls.enabled = False
             state._refresh_inactive_layers()
 
+        # Restore Texture Master Vol before parsing layer levels so base_level isn't double-scaled
+        tmv_m = _TEX_MASTER_VOL_RE.search(text)
+        if tmv_m:
+            try:
+                state.texture_master_vol = round(max(0.0, min(1.5, int(tmv_m.group(1)) / 100.0)), 2)
+            except ValueError:
+                pass
+
         consumed_lines: set[int] = set()
         raw_lines = text.splitlines()
 
@@ -554,6 +445,9 @@ class PatchState:
             state.space_damp = _extract_float(args, "damp", state.space_damp)
             state.space_mix = _extract_float(args, "mix", state.space_mix)
             state.space_width = _extract_float(args, "width", state.space_width)
+            parsed_lvl = _extract_float(args, "level", state.space_level)
+            if parsed_lvl > 0.0:
+                state.space_level = parsed_lvl
 
         # Overlay ~bpm
         for i, line in enumerate(raw_lines):
@@ -565,6 +459,7 @@ class PatchState:
 
         # Overlay active/commented texture layers
         found_layers: dict[str, LayerState] = {}
+        vol_div = state.texture_master_vol if state.texture_master_vol > 0.0 else 1.0
         for i, line in enumerate(raw_lines):
             lm = _LAYER_LINE_RE.match(line)
             if not lm:
@@ -572,7 +467,8 @@ class PatchState:
             consumed_lines.add(i)
             commented, call, lname = lm.group(1), lm.group(2).strip(), lm.group(3)
             enabled = commented is None
-            base_lvl = _extract_float(call, "level", 0.20)
+            file_lvl = _extract_float(call, "level", 0.20)
+            base_lvl = round(max(0.0, min(1.0, file_lvl / vol_div)), 4)
             # Prefer active definition if a layer appears twice
             if lname not in found_layers or enabled:
                 found_layers[lname] = LayerState(
@@ -582,8 +478,12 @@ class PatchState:
                     raw_call=call,
                     base_level=base_lvl,
                 )
-        for lname, ls in found_layers.items():
-            state.layers[lname] = ls
+        if found_layers:
+            # Disable seed-default layers absent from the file so only layers active in the file play
+            for ls in state.layers.values():
+                ls.enabled = False
+            for lname, ls in found_layers.items():
+                state.layers[lname] = ls
 
         # Extract ~blocks, ~arc, ~chords, ~motif with line spans
         _b_active, b_block, b_spans = _extract_block_with_spans(text, "blocks")
@@ -613,6 +513,9 @@ class PatchState:
                     state.chord_voice = vm.group(1)
                 else:
                     c_voice_known = False
+            fb_m = re.search(r"\bfollowBass\s*:\s*(true|false)", c_block)
+            if fb_m:
+                state.follow_bass = fb_m.group(1) == "true"
             state.chord_level = _extract_float(c_block, "level", state.chord_level)
             state.chord_tone = _extract_float(c_block, "tone", state.chord_tone)
 
@@ -627,17 +530,20 @@ class PatchState:
                     state.motif_voice = vm.group(1)
                 else:
                     m_voice_known = False
+            fc_m = re.search(r"\bfollowChords\s*:\s*(true|false)", m_block)
+            if fc_m:
+                state.follow_chords = fc_m.group(1) == "true"
             state.motif_level = _extract_float(m_block, "level", state.motif_level)
             state.motif_tone = _extract_float(m_block, "tone", state.motif_tone)
             state.motif_pan = _extract_float(m_block, "panSpread", state.motif_pan)
 
-        # Match structure header details when present
+        # Match structure header details when present (supports both active & muted metadata formats)
         if hdr:
             struct_m = re.search(r"// Structure\s+—\s+(.*)", text)
             if struct_m:
                 sline = struct_m.group(1)
                 cm = re.search(
-                    r"chords:\s*(?:off\s*\()?([a-zA-Z0-9_]+)(?:\s+ready below\)|\s*\([^)]*\\([a-zA-Z0-9_]+),\s*([a-z_]+),\s*([a-z_]+)\))",
+                    r"chords:\s*(?:off\s*\(\s*)?([a-zA-Z0-9_]+)(?:\s+ready below\)|(?:,\s*|\s*\()\\([a-zA-Z0-9_]+),\s*([a-z_]+),\s*([a-z_]+)\))",
                     sline,
                 )
                 if cm:
@@ -651,7 +557,7 @@ class PatchState:
                         state.chord_register = cm.group(3)
                     if cm.group(4) in CHORD_CADENCES:
                         state.chord_cadence = cm.group(4)
-                pm = re.search(r"pattern:\s*(?:off\s*\()?([a-zA-Z0-9_]+)", sline)
+                pm = re.search(r"pattern:\s*(?:off\s*\(\s*)?([a-zA-Z0-9_]+)", sline)
                 if pm:
                     pname = pm.group(1)
                     for st, n in available_motif_patterns(state.scale_name):
@@ -741,6 +647,25 @@ class PatchState:
         if not any(n == self.motif_pat_name and st == self.motif_style for st, n in avail):
             self.motif_style, self.motif_pat_name = avail[0]
 
+    def _guard_phrygian_shimmer(self) -> None:
+        """Prevent shimmer's baked Major 9th (14.midiratio) from clashing with Phrygian b2."""
+        if self.scale_name != "phrygian":
+            return
+        sh = self.layers.get("shimmer")
+        if sh is None or not sh.enabled:
+            return
+        sh.enabled = False
+        replacement: str | None = None
+        for cand in ("ice", "pulsar"):
+            cs = self.layers.get(cand)
+            if cs is not None and not cs.enabled:
+                cs.enabled = True
+                replacement = cand
+                break
+        for i, sl in enumerate(self.texture_slots):
+            if sl == "shimmer":
+                self.texture_slots[i] = replacement
+
     # --- Cycling / Mutation API ---
 
     def cycle_mood(self, delta: int) -> None:
@@ -754,6 +679,7 @@ class PatchState:
         self.scale_name = _cycle_tuple(SCALE_NAMES, self.scale_name, delta)
         self.chord_prog_idx = self.chord_prog_idx % len(gr.PROGRESSIONS_BY_SCALE[self.scale_name])
         self._ensure_valid_motif_pattern()
+        self._guard_phrygian_shimmer()
         self.custom_chords_block = None
         self.custom_motif_block = None
         self._refresh_layers()
@@ -868,7 +794,10 @@ class PatchState:
         other_used = {
             ln for i, ln in enumerate(self.texture_slots) if i != slot_idx and ln is not None
         }
-        candidates: list[str | None] = [None] + [ln for ln in LAYER_NAMES if ln not in other_used]
+        hi_excl = {"shimmer"} if self.scale_name == "phrygian" else set()
+        candidates: list[str | None] = [None] + [
+            ln for ln in LAYER_NAMES if ln not in other_used and ln not in hi_excl
+        ]
         try:
             pos = candidates.index(cur)
         except ValueError:
@@ -932,7 +861,7 @@ class PatchState:
         scale = gr.SCALES[self.scale_name]
         semis, _motif_octs, _arc_moods = gr.BLOCK_ARCS[self.arc_name]
         min_semi = min(semis) if self.key_shift_target in ("both", "chords") else 0
-        c_rng = random.Random(f"{self.seed}:tui_chords")
+        c_rng = random.Random(f"{self.seed}:chords:0")
         prog_name, prog_str, cdurs_str, chord_cycle_beats, c_attack, c_release = gr.build_chords(
             c_rng,
             self.tonal_root_midi,
@@ -961,22 +890,19 @@ class PatchState:
 
     def _render_generated_motif(self) -> tuple[list[str], str, int]:
         scale = gr.SCALES[self.scale_name]
-        _semis, motif_octs, _arc_moods = gr.BLOCK_ARCS[self.arc_name]
+        semis, motif_octs, _arc_moods = gr.BLOCK_ARCS[self.arc_name]
         min_motif_oct = min(motif_octs)
+        min_motif_semi = min(semis) if self.key_shift_target in ("both", "motif") else 0
         self._ensure_valid_motif_pattern()
         if self.motif_style == "arp":
             pat_names = [p[0] for p in gr.ARP_PATTERNS]
             pat_idx = pat_names.index(self.motif_pat_name)
         else:
-            avail_m = (
-                tuple(p for p in gr.MOTIF_PATTERNS if not p[3])
-                if self.scale_name == "phrygian"
-                else gr.MOTIF_PATTERNS
-            )
+            avail_m = gr.available_motifs_for_scale(self.scale_name)
             pat_names = [p[0] for p in avail_m]
             pat_idx = pat_names.index(self.motif_pat_name)
 
-        m_rng = random.Random(f"{self.seed}:tui_motif")
+        m_rng = random.Random(f"{self.seed}:motif:0")
         pat_name, notes_str, mdurs_str, motif_voice_out, m_release, _m_style, motif_oct_shift = gr.build_motif(
             m_rng,
             self.tonal_root_midi,
@@ -986,9 +912,10 @@ class PatchState:
             self.motif_style,
             self.chord_voice,
             self.mood,
-            min_motif_oct,
+            min_motif_oct=min_motif_oct,
             pat_index=pat_idx,
             voice_override=self.motif_voice,
+            min_motif_semi=min_motif_semi,
         )
         fc_str = "true" if self.follow_chords else "false"
         lines = [
@@ -1005,38 +932,32 @@ class PatchState:
         return lines, pat_name, motif_oct_shift
 
     def _render_generated_macro(self, chord_cycle_beats: int) -> tuple[str, str]:
-        semis, motif_octs, _arc_moods = gr.BLOCK_ARCS[self.arc_name]
-        energy_vals, arc_glide, _energy_moods = gr.ARC_SHAPES[self.energy_name]
-        shift_chords = self.key_shift_target in ("both", "chords")
-        shift_motif = self.key_shift_target in ("both", "motif")
-        shift_layers = "true" if (shift_chords and any(s != 0 for s in semis)) else "false"
-        if self.chords_enabled:
-            block_beats = max(8, chord_cycle_beats)
-            while (block_beats * 60.0 / self.bpm) < 16.0:
-                block_beats += max(8, chord_cycle_beats)
-        else:
-            block_beats = 24
-            while (block_beats * 60.0 / self.bpm) < 16.0:
-                block_beats += 8
-        semis_str = "[" + ", ".join(str(x) for x in semis) + "]"
-        octs_str = "[" + ", ".join(str(x) for x in motif_octs) + "]"
-        energy_str = "[" + ", ".join(gr.fmt(e) for e in energy_vals) + "]"
-        extra_target = ""
-        if self.key_shift_target != "both":
-            sc_str = "true" if shift_chords else "false"
-            sm_str = "true" if shift_motif else "false"
-            extra_target = f", shiftChords: {sc_str}, shiftMotif: {sm_str}"
-        blocks_line = (
-            f"~blocks.value(semis: {semis_str}, motifOcts: {octs_str}, "
-            f"blockBeats: {block_beats}, shiftLayers: {shift_layers}{extra_target});"
+        blocks_line, arc_line, _block_beats = gr.format_macro_lines(
+            self.arc_name,
+            self.key_shift_target,
+            self.energy_name,
+            self.dynamics_smoothness,
+            self.bpm,
+            self.chords_enabled,
+            chord_cycle_beats,
         )
-        eff_glide = min(60.0, arc_glide * DYNAMICS_SMOOTHNESS_MULT.get(self.dynamics_smoothness, 1.0))
-        arc_line = f"~arc.value(energy: {energy_str}, glide: {gr.fmt(eff_glide, 1)});"
         return blocks_line, arc_line
+
+    def _custom_chord_cycle_beats(self) -> int:
+        if self.custom_chords_block is not None:
+            dm = re.search(r"\bdurs\s*:\s*\[([^\]]+)\]", self.custom_chords_block)
+            if dm:
+                try:
+                    vals = [float(x.strip()) for x in dm.group(1).split(",") if x.strip()]
+                    if vals:
+                        return max(1, int(round(sum(vals))))
+                except ValueError:
+                    pass
+        return 16
 
     def full_loop_seconds(self) -> int:
         if self.custom_chords_block is not None:
-            chord_cycle_beats = 16
+            chord_cycle_beats = self._custom_chord_cycle_beats()
         else:
             _lines, _prog, chord_cycle_beats = self._render_generated_chords()
 
@@ -1048,14 +969,7 @@ class PatchState:
         else:
             semis, _octs, _arc_moods = gr.BLOCK_ARCS[self.arc_name]
             len_semis = len(semis)
-            if self.chords_enabled:
-                block_beats = max(8, chord_cycle_beats)
-                while (block_beats * 60.0 / self.bpm) < 16.0:
-                    block_beats += max(8, chord_cycle_beats)
-            else:
-                block_beats = 24
-                while (block_beats * 60.0 / self.bpm) < 16.0:
-                    block_beats += 8
+            block_beats = float(gr.compute_block_beats(self.bpm, self.chords_enabled, chord_cycle_beats))
 
         if self.custom_arc_block is not None:
             em = re.search(r"\benergy\s*:\s*\[([^\]]*)\]", self.custom_arc_block)
@@ -1075,7 +989,7 @@ class PatchState:
         if self.custom_chords_block is not None:
             chords_lines = self.custom_chords_block.splitlines()
             prog_name = "custom"
-            chord_cycle_beats = 16
+            chord_cycle_beats = self._custom_chord_cycle_beats()
         else:
             chords_lines, prog_name, chord_cycle_beats = self._render_generated_chords()
 
@@ -1107,15 +1021,27 @@ class PatchState:
 
         detail_parts = []
         if self.chords_enabled:
-            detail_parts.append(f"chords: {prog_name} (\\{self.chord_voice}, {self.chord_register}, {self.chord_cadence})")
+            detail_parts.append(
+                f"chords: {prog_name} (\\{self.chord_voice}, {self.chord_register}, {self.chord_cadence})"
+            )
         else:
-            detail_parts.append(f"chords: off ({prog_name} ready below)")
+            detail_parts.append(
+                f"chords: off ({prog_name}, \\{self.chord_voice}, {self.chord_register}, {self.chord_cadence})"
+            )
+        oct_tag = ", baritone" if motif_oct_shift == 1 else ""
         if self.motif_enabled:
-            detail_parts.append(f"pattern: {pat_name} (\\{self.motif_voice})")
+            detail_parts.append(f"pattern: {pat_name} (\\{self.motif_voice}{oct_tag})")
         else:
-            detail_parts.append(f"pattern: off ({pat_name} ready below)")
+            detail_parts.append(f"pattern: off ({pat_name}, \\{self.motif_voice}{oct_tag})")
         detail_parts.append(f"blocks: {'custom' if self.custom_blocks_block is not None else self.arc_name}")
         detail_parts.append(f"arc: {'custom' if self.custom_arc_block is not None else self.energy_name}")
+
+        if muted:
+            space_lvl_str = ", level: 0.0"
+        elif abs(self.space_level - 0.90) > 1e-3:
+            space_lvl_str = f", level: {gr.fmt(self.space_level)}"
+        else:
+            space_lvl_str = ""
 
         header = [
             f"// Random Space Preset — seed: {self.seed} | mood: {self.mood} | key: {self.root_name} {self.scale_name} | bpm: {self.bpm}",
@@ -1128,7 +1054,7 @@ class PatchState:
                 f"~space.value("
                 f"size: {gr.fmt(self.space_size)}, damp: {gr.fmt(self.space_damp)}, "
                 f"mix: {gr.fmt(self.space_mix)}, width: {gr.fmt(self.space_width)}"
-                f"{', level: 0.0' if muted else ''});"
+                f"{space_lvl_str});"
             ),
             f"~bpm.value({self.bpm});",
         ] + blocks_lines + arc_lines + [

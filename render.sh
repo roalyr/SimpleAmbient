@@ -20,7 +20,7 @@ if [[ ! -f "$PATCH_FILE" ]]; then
     echo "ERROR: Patch file not found: $PATCH_FILE" >&2
     exit 1
 fi
-if ! [[ "$SECONDS_LEN" =~ ^[0-9]+([.][0-9]+)?$ ]]; then
+if ! [[ "$SECONDS_LEN" =~ ^[0-9]+([.][0-9]+)?$ ]] || ! awk "BEGIN { exit !($SECONDS_LEN > 0) }"; then
     echo "ERROR: Duration must be a positive number of seconds (got: $SECONDS_LEN)" >&2
     exit 1
 fi
@@ -43,6 +43,7 @@ cleanup() {
 trap cleanup INT TERM EXIT
 
 audio_wake_lock
+audio_stop_stale_engine
 audio_start_backend "$JACK_LOG"
 
 echo "Rendering ${SECONDS_LEN}s of $PATCH_FILE -> $OUT_FILE ..."

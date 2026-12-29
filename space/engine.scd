@@ -13,6 +13,7 @@ s.waitForBoot({
     ~macroRoutine = nil;
     ~savedMacroIdx = 0;
     ~savedChordStep = 0;
+    ~savedMotifSteps = Dictionary.new;
     ~resumePos = false;
 
     TempoClock.default.tempo = 1.0;
@@ -145,7 +146,7 @@ s.waitForBoot({
             (freq * (4.0 + (brightness * 11.0))).clip(400, 8200)
         ) * arcTone).clip(180, 9000);
         sig = LeakDC.ar(HPF.ar(LPF.ar(sig, filterMod), 75));
-        Out.ar(out, sig * env * level * arcGain * 0.64);
+        Out.ar(out, sig * env * level * arcGain * 0.86);
     }).add;
 
     // --- Layer 3: Airy Breezing Solar Wind ---
@@ -191,7 +192,7 @@ s.waitForBoot({
         tones = SinOsc.ar(freqs, 0, swells * amps);
         sig = Splay.ar(tones, spread: 0.72, level: 0.88);
         sig = LPF.ar(LeakDC.ar(HPF.ar(sig, 180)), (freq * 5.0 * arcTone).clip(900, 9500));
-        Out.ar(out, sig * env * level * arcGain * 1.20);
+        Out.ar(out, sig * env * level * arcGain * 1.62);
     }).add;
 
     // --- Layer 5: Gentle Harmonic Breathing ---
@@ -213,7 +214,7 @@ s.waitForBoot({
         filtFreq = (freq * (2.5 + (lfo * 5.0)) * arcTone).clip(140, 4200);
         sig = LPF.ar(fund + fifth + oct, filtFreq) * lfo;
         sig = LeakDC.ar(HPF.ar(sig, 30));
-        Out.ar(out, sig * env * level * arcGain * 0.46);
+        Out.ar(out, sig * env * level * arcGain * 0.58);
     }).add;
 
     // --- Layer 6: Soft Distant Starlight Glints ---
@@ -272,7 +273,7 @@ s.waitForBoot({
         b3 = BPF.ar(raw, f3, 0.28) * (0.72 * arcTone.clip(0.5, 1.2));
         body = LPF.ar(raw, (freq * 2.2).clip(180, 420)) * 0.26;
         sig = LeakDC.ar(HPF.ar(b1 + b2 + b3 + body, 85));
-        Out.ar(out, sig * env * level * arcGain * 1.35);
+        Out.ar(out, sig * env * level * arcGain * 2.05);
     }).add;
 
     // --- Layer 8: Pure Harmonic Ice Partials ---
@@ -292,13 +293,13 @@ s.waitForBoot({
         freqs = (freq * ratios * (1.0 + (LFNoise1.kr(0.04 + (drift * 0.06) ! 4) * 0.0016 * (0.4 + drift)))).clip(110, 8500);
         modIdx = (frost * arcTone * LFNoise1.kr(0.08 ! 4).range(0.04, 0.42) * freqs * 0.12).clip(0.0, 240.0);
         mods = SinOsc.ar((freqs * [1.0, 2.0, 2.0, 7.midiratio]).clip(110, 12000), 0, modIdx);
-        swells = LFNoise1.kr([0.05, 0.09, 0.07, 0.11] * (0.6 + drift))
-            .range(0.10 + (frost * 0.28), 1.0)
-            .clip(0.0, 1.0) ** 1.5;
+        swells = LFNoise1.kr([0.09, 0.13, 0.12, 0.10] * (0.7 + drift))
+            .range(0.28 + (frost * 0.24), 1.0)
+            .clip(0.0, 1.0) ** 1.35;
         tones = SinOsc.ar(freqs + mods, 0, swells * amps);
         sig = Splay.ar(tones, spread: 0.74, level: 0.88);
         sig = LeakDC.ar(HPF.ar(sig, 200));
-        Out.ar(out, sig * env * level * arcGain * 1.75);
+        Out.ar(out, sig * env * level * arcGain * 1.55);
     }).add;
 
     // --- Layer 9: Warm Resonant Harmonic Chamber ---
@@ -328,7 +329,7 @@ s.waitForBoot({
         );
         sig = sub + LPF.ar((exc * 0.24) + comb + (res * (0.32 + (metal * 0.42))), ((2200 + (metal * 1800)) * arcTone).clip(500, 5200));
         sig = LeakDC.ar(HPF.ar(sig, 30));
-        Out.ar(out, sig * env * level * arcGain * 0.68);
+        Out.ar(out, sig * env * level * arcGain * 0.72);
     }).add;
 
     // --- Layer 10: Drifting Luminous Aurora Arc ---
@@ -354,7 +355,7 @@ s.waitForBoot({
         panned = Pan2.ar(filt * sweep.abs.linlin(0.0, 1.0, 0.95, 0.52), panPos);
         trail = CombC.ar(panned.reverse, 1.2, [0.41, 0.59], 1.0 + (tail * 3.8));
         sig = LeakDC.ar(HPF.ar((panned * 0.72) + (trail * (0.28 + (tail * 0.44))), 110));
-        Out.ar(out, sig * env * level * arcGain * 1.15);
+        Out.ar(out, sig * env * level * arcGain * 2.15);
     }).add;
 
     // --- Sequence Voice A: Soft Glassy Space Chime ---
@@ -424,7 +425,7 @@ s.waitForBoot({
         raw = (Saw.ar([freq * 0.9965, freq * 1.0035]).sum * 0.34) + (Pulse.ar(freq, 0.45) * 0.15);
         cutoff = (freq * (1.35 + (fEnv * (1.8 + (tone * 4.2))))).clip(170, 5200);
         sig = LeakDC.ar(HPF.ar(RLPF.ar(raw, cutoff, 0.64), 58));
-        Out.ar(out, Pan2.ar(sig * env * amp * 0.88, pan));
+        Out.ar(out, Pan2.ar(sig * env * amp * 1.04, pan));
     }).add;
 
     // --- Sequence Voice E: Drawbar Cathedral Space Organ / Harmonium ---
@@ -457,7 +458,7 @@ s.waitForBoot({
             + (SinOsc.ar(freq * 2.001) * 0.22)
             + (SinOsc.ar(freq * 7.midiratio) * 0.12);
         sig = LeakDC.ar(HPF.ar(LPF.ar(sig, (freq * (3.0 + (tone * 5.0))).clip(360, 8000)), 75));
-        Out.ar(out, Pan2.ar(sig * env * amp * 0.56, pan));
+        Out.ar(out, Pan2.ar(sig * env * amp * 0.49, pan));
     }).add;
 
     // --- Sequence Voice G: Silky Cosmic Harp / Pluck ---
@@ -552,7 +553,11 @@ s.waitForBoot({
                 if (pcs.includes((rootPc + 3) % 12)) {
                     ([0, 3, 7, 10] + rootPc) % 12;
                 } {
-                    ([0, 2, 7, 10] + rootPc) % 12;
+                    if (pcs.includes((rootPc + 2) % 12)) {
+                        ([0, 2, 7] + rootPc) % 12;
+                    } {
+                        ([0, 7] + rootPc) % 12;
+                    };
                 };
             };
             (rootPc: rootPc, pool: pool);
@@ -738,7 +743,7 @@ s.waitForBoot({
     };
 
     ~motif = { |notes, durs, voice=\bell, release=4.5, level=0.15, tone=0.5, panSpread=0.6, followChords=false|
-        var inst, nList, dList, spread, baseAmp, baseTone, atkVal, useHold, p, startFn;
+        var inst, nList, dList, spread, baseAmp, baseTone, atkBase, useHold, isKeys, motifIdx, motifStep, p, startFn;
         nList = (notes ?? { [60, 64, 67, 71] }).asArray;
         if (nList.isEmpty) { nList = [Rest(1.0)]; };
         dList = ~sanitizeDurs.value(durs, [2.5, 2.0, 3.0, 3.5]);
@@ -746,35 +751,43 @@ s.waitForBoot({
         baseAmp = level.asFloat.clip(0.0, 0.5);
         baseTone = tone.asFloat.clip(0.0, 1.0);
         inst = ~resolveVoice.value(voice, \space_bell);
-        atkVal = switch(inst,
+        atkBase = switch(inst,
             \space_bell,    0.08,
             \space_pluck,   0.008,
             \space_marimba, 0.008,
             \space_keys,    0.018,
             \space_flute,   0.28,
-            0.70
+            0.65
         );
+        isKeys = (inst == \space_keys);
         useHold = [\space_swell, \space_glass, \space_brass, \space_organ, \space_flute, \space_keys].includes(inst);
+        motifIdx = if (~pendingMotifFns.notNil) { ~pendingMotifFns.size } { 0 };
+        motifStep = if (~resumePos) { (~savedMotifSteps[motifIdx] ? 0) } { 0 };
 
         p = Pbind(
             \instrument, inst,
             \out, ~masterBus,
             \group, ~layerGroup,
-            \rawNote, Pseq(nList, inf),
+            \rawNote, Pseq(nList.rotate(motifStep), inf),
+            \dur, Pseq(dList.rotate(motifStep), inf),
             \midinote, Pfunc({ |ev|
-                var raw = ev[\rawNote];
+                var raw, mShift, soundingPool;
+                raw = ev[\rawNote];
+                ~savedMotifSteps[motifIdx] = motifStep;
+                motifStep = motifStep + 1;
                 if (raw.isNumber.not) {
                     raw;
                 } {
                     if (followChords and: { ~currentChordPool.notNil }) {
-                        ~snapNoteToPool.value(raw, ~currentChordPool);
+                        mShift = if (~blockShiftMotif) { ~blockSemi + ~blockMotifOct } { 0 };
+                        soundingPool = if (~blockShiftChords) { (~currentChordPool + ~blockSemi) % 12 } { ~currentChordPool };
+                        ~snapNoteToPool.value(raw + mShift, soundingPool) - mShift;
                     } {
                         raw;
                     };
                 };
             }),
             \ctranspose, Pfunc({ if (~blockShiftMotif) { ~blockSemi + ~blockMotifOct } { 0 } }),
-            \dur, Pseq(dList, inf),
             \amp, Pfunc({
                 if (~arcActive) {
                     (baseAmp * ~currentArcEnergy.value.clip(0.0, 1.0).linlin(0.0, 1.0, 0.25, 1.05)).clip(0.0, 0.5);
@@ -790,9 +803,29 @@ s.waitForBoot({
                     baseTone;
                 };
             }),
-            \attack, atkVal,
+            \attack, Pfunc({ |ev|
+                var stepSec;
+                stepSec = ev[\dur].asFloat / TempoClock.default.tempo.max(0.2);
+                if (atkBase <= 0.09) {
+                    atkBase;
+                } {
+                    if (inst == \space_flute) {
+                        (stepSec * 0.25).clip(0.08, atkBase);
+                    } {
+                        (stepSec * 0.35).clip(0.12, atkBase);
+                    };
+                };
+            }),
             \hold, if (useHold) {
-                Pkey(\dur) * Pfunc({ 0.35 / TempoClock.default.tempo.max(0.2) })
+                Pfunc({ |ev|
+                    var stepSec;
+                    stepSec = ev[\dur].asFloat / TempoClock.default.tempo.max(0.2);
+                    if (isKeys) {
+                        (stepSec * 0.22).clip(0.08, 1.4);
+                    } {
+                        (stepSec * 0.28).clip(0.12, 2.5);
+                    };
+                })
             } { 0.1 },
             \pan, Pwhite(spread.neg, spread)
         );
@@ -845,9 +878,9 @@ s.waitForBoot({
             \midinote, Pfunc({ |ev|
                 var ch, info;
                 ch = ev[\rawChord];
-                chordStep = chordStep + 1;
                 ~savedChordStep = chordStep;
-                ("SPACE_CHORD: " ++ (((chordStep - 1) % progList.size) + 1) ++ "/" ++ progList.size).postln;
+                chordStep = chordStep + 1;
+                ("SPACE_CHORD: " ++ ((~savedChordStep % progList.size) + 1) ++ "/" ++ progList.size).postln;
                 info = ~detectChordInfo.value(ch);
                 if (info.notNil) {
                     ~currentChordRootPc = info[\rootPc];
@@ -1056,6 +1089,7 @@ s.waitForBoot({
                     if (preservePos.not) {
                         ~savedMacroIdx = 0;
                         ~savedChordStep = 0;
+                        ~savedMotifSteps = Dictionary.new;
                     };
                     if (~blocksActive) {
                         ~blockSemi = ~blockSemisList.wrapAt(~savedMacroIdx);
@@ -1172,6 +1206,7 @@ s.waitForBoot({
                         "resetpos", {
                             ~savedMacroIdx = 0;
                             ~savedChordStep = 0;
+                            ~savedMotifSteps = Dictionary.new;
                         },
                         "pause", {
                             if (~paused.not) {
@@ -1195,26 +1230,17 @@ s.waitForBoot({
                             ~paused = false;
                             ~savedMacroIdx = 0;
                             ~savedChordStep = 0;
+                            ~savedMotifSteps = Dictionary.new;
                             lastContent = try { File.readAllString(patchPath); } { lastContent };
                             ~loadPatch.value(false);
                             "SPACE_RESTARTED".postln;
                         },
                         "nextblock", {
-                            if (~paused) {
-                                ~paused = false;
-                                ~savedMacroIdx = ~savedMacroIdx + 1;
-                                ~loadPatch.value(true);
-                            } {
-                                if (~blocksActive or: { ~arcActive }) {
-                                    if (~macroRoutine.notNil) {
-                                        try { ~macroRoutine.stop; } {};
-                                        ~activePlayers.remove(~macroRoutine);
-                                    };
-                                    ~savedMacroIdx = ~savedMacroIdx + 1;
-                                    ~macroRoutine = ~startMacroRoutine.value(~savedMacroIdx);
-                                    ~activePlayers.add(~macroRoutine);
-                                };
-                            };
+                            ~paused = false;
+                            ~savedMacroIdx = ~savedMacroIdx + 1;
+                            ~savedChordStep = 0;
+                            ~savedMotifSteps = Dictionary.new;
+                            ~loadPatch.value(true);
                             "SPACE_NEXT_BLOCK".postln;
                         }
                     );
@@ -1238,16 +1264,23 @@ s.waitForBoot({
                             recOut = reqLines[1];
                             recActive = true;
                             Routine({
+                                var fadeSec, holdSec;
                                 ~paused = false;
                                 ~activePlayers.do({ |pl| try { pl.stop; } {}; });
+                                ~activeSynths.do({ |item| try { item[\synth].set(\gate, 0); } {}; });
                                 ~activePlayers = List.new;
                                 ~activeSynths = List.new;
                                 ~macroRoutine = nil;
+                                if (~masterSynth.notNil) {
+                                    try { ~masterSynth.set(\level, 0.0); } {};
+                                };
+                                0.15.wait;
                                 try { ~layerGroup.freeAll; } {};
                                 try { ~masterSynth.free; } {};
                                 ~masterSynth = Synth(\space_master, [\inBus, ~masterBus], ~fxGroup);
                                 ~savedMacroIdx = 0;
                                 ~savedChordStep = 0;
+                                ~savedMotifSteps = Dictionary.new;
                                 lastContent = try { File.readAllString(patchPath); } { lastContent };
                                 s.recHeaderFormat = "wav";
                                 s.recSampleFormat = "int16";
@@ -1256,11 +1289,20 @@ s.waitForBoot({
                                 s.record;
                                 ("SPACE_REC_START: " ++ recOut ++ " (" ++ recSec ++ "s)").postln;
                                 ~loadPatch.value(false);
-                                recSec.wait;
+                                fadeSec = if (recSec >= 6.0) { 2.0 } { 0.8 };
+                                holdSec = (recSec - fadeSec).max(1.0);
+                                holdSec.wait;
+                                ~activePlayers.do({ |pl| try { pl.stop; } {}; });
+                                ~activeSynths.do({ |item| try { item[\synth].set(\gate, 0); } {}; });
+                                if (~masterSynth.notNil) {
+                                    try { ~masterSynth.set(\level, 0.0); } {};
+                                };
+                                (recSec - holdSec).max(0.2).wait;
                                 s.stopRecording;
                                 s.sync;
-                                0.25.wait;
+                                0.2.wait;
                                 ("SPACE_REC_DONE: " ++ recOut).postln;
+                                ~loadPatch.value(false);
                                 recActive = false;
                             }).play(AppClock);
                         };

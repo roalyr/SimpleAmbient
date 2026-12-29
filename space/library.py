@@ -215,7 +215,7 @@ ARP_PATTERNS: tuple[
         ("orbital", "drift"),
     ),
     ("drift_ladder", (0, 2, 1, 3, None, 2, 4, 3, 5, None), (0.5, 0.75), ("drift", "orbital", "starlight")),
-    ("zenith_fall", (7, 6, 5, 3, None, 5, 3, 1, 0, None), (0.5, 0.75, 1.0), ("starlight", "cathedral", "drift", "monolith")),
+    ("zenith_fall", (7, 6, 5, 3, None, 5, 3, 1, 0, None), (0.5, 0.75, 1.0), ("starlight", "cathedral", "orbital", "drift", "monolith")),
     (
         "event_horizon",
         (0, 3, 5, 1, 4, 6, None),
@@ -498,8 +498,8 @@ MOTIF_VOICE_TAGS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "flute": (("motif",), ("cathedral", "starlight", "drift", "orbital")),
     "swell": (("motif",), ALL_MOODS),
     "glass": (("motif",), ALL_MOODS),
-    "brass": (("motif",), ("dark", "monolith")),
-    "organ": (("motif",), ("dark", "monolith")),
+    "brass": (("motif",), ("dark", "monolith", "cathedral")),
+    "organ": (("motif",), ("dark", "monolith", "cathedral")),
 }
 ALL_MOTIF_VOICES: tuple[str, ...] = tuple(MOTIF_VOICE_TAGS.keys())
 ARP_MOTIF_VOICES: tuple[str, ...] = tuple(

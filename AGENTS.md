@@ -76,11 +76,11 @@ Measure every new or modified SynthDef in NRT (no NaN/Inf, clean headroom, balan
 - **Zero 3-chord overlap:** Scale `attack` and `release` per `chord_voice` and `min_chord_sec` so `attack + hold + release < 1.65 * min_chord_sec` (`~chords` allows `attack >= 0.01s` for `\keys`; gate `2.0`-beat chords to `bpm <= 76`).
 - **Mode-aware anhemitonic pentatonic motifs/arps:** Map minor modes through `(0, 2, 3, 4, 6, 7)` and major modes (`mixolydian`/`lydian`) through `(0, 1, 2, 4, 5, 7)` (`suspended_dawn` `(0, 1, 4)` is universal). Every pattern must include at least one `Rest()`, arp `step_sec >= 0.34s`, and avoid duplicating `chord_voice` on `~motif`.
 - **Macro blocks, `~arc` & chord tracking:**
-  - Force `shiftLayers: true` whenever `semis` contains any non-zero shift.
+  - Force `shiftLayers: true` whenever `shiftChords` is `true` and `semis` contains any non-zero shift (keeping drones locked to chords across `Shift Target` modes).
   - Never stack negative `semi` and `-12` `motifOct` in the same block.
   - Align `blockBeats` to integer multiples of `chord_cycle_beats` with `blockBeats * 60 / bpm >= 16s`.
   - Keep Block 1 `~arc` energy inviting (`>= 0.52`, typically `0.58..0.78`) before quiet valleys (`0.36..0.45`).
-  - Detect true chord root across inversions (`[0,3,7]`, `[0,4,7]`, `[0,2,7]`) rather than assuming `chord[0]` is root. Fold tracked bass shifts into `MIDI 33..46` (`55..116 Hz`), or down to `MIDI 28..46` (`41..116 Hz`) when `baseMidi` is intentionally placed in the dark sub-bass octave. Snap motif notes to semitone-/tritone-free chord pools (`m7`, `add9`, `7sus2`).
+  - Detect true chord root across inversions (`[0,3,7]`, `[0,4,7]`, `[0,2,7]`) rather than assuming `chord[0]` is root. Fold tracked bass shifts into `MIDI 33..46` (`55..116 Hz`), or down to `MIDI 28..46` (`41..116 Hz`) when `baseMidi` is intentionally placed in the dark sub-bass octave. Snap motif notes against the actual sounding transposed chord pool using semitone-/tritone-free pools (`m7`, `add9`, `sus2`, open `5th`) so 3rd-less voicings never snap out of scale.
 - **Manual-tweakability ergonomics:** Keep formatted lines narrow for Termux `nano`, print mood description + structure summary + MIDI/Hz scale table in the header, and include pre-tuned commented-out `// ~...` companion lines.
 
 ## 5. CLI & Workflow Invariants

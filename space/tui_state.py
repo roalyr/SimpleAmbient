@@ -729,7 +729,7 @@ class PatchState:
             if only_inactive and cur is not None and cur.enabled:
                 continue
             was_enabled = cur.enabled if cur is not None else False
-            sub_rng = random.Random(f"{self.seed}:layer:{lname}:{self.root_midi}:{self.scale_name}")
+            sub_rng = random.Random(f"{self.seed}:layer:{lname}")
             rebuilt = _build_layer_state(
                 sub_rng,
                 lname,
@@ -940,9 +940,7 @@ class PatchState:
         scale = gr.SCALES[self.scale_name]
         semis, _motif_octs = gr.BLOCK_ARCS[self.arc_name]
         min_semi = min(semis) if self.key_shift_target in ("both", "chords") else 0
-        c_rng = random.Random(
-            f"{self.seed}:tui_chords:{self.scale_name}:{self.chord_prog_idx}:{self.chord_voice}:{self.chord_register}:{self.chord_cadence}"
-        )
+        c_rng = random.Random(f"{self.seed}:tui_chords")
         prog_name, prog_str, cdurs_str, chord_cycle_beats, c_attack, c_release = gr.build_chords(
             c_rng,
             self.tonal_root_midi,
@@ -986,9 +984,7 @@ class PatchState:
             pat_names = [p[0] for p in avail_m]
             pat_idx = pat_names.index(self.motif_pat_name)
 
-        m_rng = random.Random(
-            f"{self.seed}:tui_motif:{self.scale_name}:{self.motif_style}:{pat_idx}:{self.motif_voice}"
-        )
+        m_rng = random.Random(f"{self.seed}:tui_motif")
         pat_name, notes_str, mdurs_str, motif_voice_out, m_release, _m_style, motif_oct_shift = gr.build_motif(
             m_rng,
             self.tonal_root_midi,

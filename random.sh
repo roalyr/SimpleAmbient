@@ -152,11 +152,7 @@ SC_PID=""
 export SPACE_PATCH="$LIVE_PATCH"
 
 cleanup() {
-    if [[ -n "$SC_PID" ]]; then
-        kill -TERM "$SC_PID" 2>/dev/null || true
-        wait "$SC_PID" 2>/dev/null || true
-    fi
-    pkill -TERM -x scsynth 2>/dev/null || true
+    audio_stop_sc "$SC_PID"
     rm -rf "$SURFER_DIR"
     audio_cleanup_jack
 }
@@ -202,11 +198,12 @@ print_banner() {
 activate_entry 0
 
 audio_wake_lock
+audio_stop_stale_engine
 audio_start_backend "$JACK_LOG"
 
 : >"$ENGINE_LOG"
 echo "Starting ambient space engine..."
-audio_run_sc "$SCRIPT_DIR/space/engine.scd" </dev/null >"$ENGINE_LOG" 2>&1 &
+audio_exec_sc "$SCRIPT_DIR/space/engine.scd" </dev/null >"$ENGINE_LOG" 2>&1 &
 SC_PID=$!
 
 sc_ready=0

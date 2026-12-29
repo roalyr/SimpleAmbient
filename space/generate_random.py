@@ -323,6 +323,7 @@ MOOD_DESCRIPTIONS: dict[str, str] = {
 }
 
 CHORD_VOICES = ("swell", "keys", "brass", "organ", "glass")
+ALL_MOTIF_VOICES = ("bell", "pluck", "marimba", "keys", "flute", "swell", "glass", "brass", "organ")
 ARP_MOTIF_VOICES = ("bell", "pluck", "marimba", "keys")
 SLOW_MOTIF_VOICES = ("bell", "pluck", "marimba", "keys", "flute", "swell", "glass")
 DARK_MOTIF_VOICES = ("bell", "marimba", "keys", "swell", "glass", "brass", "organ")
@@ -673,6 +674,7 @@ def build_motif(
     mood_name: str,
     min_motif_oct: int,
     pat_index: int | None = None,
+    voice_override: str | None = None,
 ) -> tuple[str, str, str, str, float, str, int]:
     penta = PENTATONIC_MAJOR if scale_name in MAJOR_SCALES else PENTATONIC_MINOR
     is_dark = mood_name in ("dark", "monolith")
@@ -729,6 +731,10 @@ def build_motif(
         ) or ("bell", "marimba", "keys")
 
     voice = rng.choice(voice_pool)
+    if voice_override is not None:
+        voice = voice_override.lstrip("\\")
+        if voice == "flute" and oct_shift == 1:
+            oct_shift = 2
 
     notes: list[str] = []
     for slot in slots:

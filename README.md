@@ -18,6 +18,8 @@ On Termux, if `./install.sh` reports `bad interpreter`, run `bash install.sh` (o
 ```bash
 cd ~/audio-as-code
 
+./tui.sh                          # Full-screen live studio TUI (Up/Dn field, Lt/Rt cycle, r=rand, l=load, s=save)
+./tui.sh presets/deep_void.scd    # Open a preset directly in the live studio TUI
 ./edit.sh                         # Open patch.scd with live audio — save to crossfade
 ./play.sh presets/deep_void.scd   # Just listen (or hot-reload on save; Ctrl+C to stop)
 ./random.sh                       # Live seed surfer (Enter=next, p=prev, m=mood, c=chords, a=arp/motif, s=save, e=edit)

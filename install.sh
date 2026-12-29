@@ -276,9 +276,11 @@ if [[ "$CHECK_ONLY" -eq 0 ]]; then
         "$SCRIPT_DIR/play.sh" \
         "$SCRIPT_DIR/edit.sh" \
         "$SCRIPT_DIR/random.sh" \
+        "$SCRIPT_DIR/tui.sh" \
         "$SCRIPT_DIR/render.sh" \
         "$SCRIPT_DIR/start-audio.sh" \
-        "$SCRIPT_DIR/space/generate_random.py"
+        "$SCRIPT_DIR/space/generate_random.py" \
+        "$SCRIPT_DIR/space/tui.py"
     mkdir -p "$SCRIPT_DIR/presets" "$SCRIPT_DIR/recordings"
 
     if [[ ! -f "$SCRIPT_DIR/patch.scd" ]]; then
@@ -422,6 +424,7 @@ if [[ "$FAILS" -gt 0 ]]; then
 fi
 
 echo "Ready! Quick start:"
+echo "  ./tui.sh                           # Live studio TUI (Up/Dn field, Lt/Rt cycle, r/l/s)"
 echo "  ./random.sh                        # Live seed surfer (Enter=next, m=mood, s=save, e=edit)"
 echo "  ./edit.sh                          # Open patch.scd with live hot-reload"
 echo "  ./play.sh presets/deep_void.scd    # Listen to a preset"

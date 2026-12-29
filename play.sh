@@ -25,19 +25,16 @@ SC_PID=""
 export SPACE_PATCH="$PATCH_FILE"
 
 cleanup() {
-    if [[ -n "$SC_PID" ]]; then
-        kill -TERM "$SC_PID" 2>/dev/null || true
-        wait "$SC_PID" 2>/dev/null || true
-    fi
-    pkill -TERM -x scsynth 2>/dev/null || true
+    audio_stop_sc "$SC_PID"
     audio_cleanup_jack
 }
 trap cleanup INT TERM EXIT
 
 audio_wake_lock
+audio_stop_stale_engine
 audio_start_backend "$JACK_LOG"
 
 echo "Playing $PATCH_FILE (edit & save to crossfade, Ctrl+C to stop)..."
-audio_run_sc "$SCRIPT_DIR/space/engine.scd" &
+audio_exec_sc "$SCRIPT_DIR/space/engine.scd" &
 SC_PID=$!
 wait "$SC_PID" || true

@@ -254,6 +254,62 @@ audio_run_sc() {
     fi
 }
 
+audio_exec_sc() {
+    if [[ ${#SC_CMD_PREFIX[@]} -gt 0 ]]; then
+        exec "${SC_CMD_PREFIX[@]}" sclang "$@"
+    else
+        exec sclang "$@"
+    fi
+}
+
+audio_stop_sc() {
+    local sc_pid="${1:-}"
+    if [[ -n "$sc_pid" ]]; then
+        pkill -TERM -P "$sc_pid" 2>/dev/null || true
+        kill -TERM "$sc_pid" 2>/dev/null || true
+        local i
+        for i in $(seq 1 15); do
+            if ! kill -0 "$sc_pid" 2>/dev/null; then
+                break
+            fi
+            sleep 0.1
+        done
+        if kill -0 "$sc_pid" 2>/dev/null; then
+            pkill -KILL -P "$sc_pid" 2>/dev/null || true
+            kill -KILL "$sc_pid" 2>/dev/null || true
+        fi
+        wait "$sc_pid" 2>/dev/null || true
+    fi
+    pkill -TERM -x scsynth 2>/dev/null || true
+}
+
+audio_stop_stale_engine() {
+    local engine_path="$SCRIPT_DIR/space/engine.scd"
+    if ! command -v pgrep >/dev/null 2>&1; then
+        return 0
+    fi
+    local pids
+    pids="$(pgrep -f "sclang.*${engine_path}" 2>/dev/null || true)"
+    if [[ -z "$pids" ]]; then
+        return 0
+    fi
+    echo "Stopping stale SuperCollider engine instance(s)..." >&2
+    local p
+    for p in $pids; do
+        [[ "$p" == "$$" ]] && continue
+        kill -TERM "$p" 2>/dev/null || true
+    done
+    sleep 0.4
+    for p in $pids; do
+        [[ "$p" == "$$" ]] && continue
+        if kill -0 "$p" 2>/dev/null; then
+            kill -KILL "$p" 2>/dev/null || true
+        fi
+    done
+    pkill -TERM -x scsynth 2>/dev/null || true
+    sleep 0.1
+}
+
 audio_cleanup_jack() {
     if [[ "${STARTED_JACK:-0}" -eq 1 && -n "${JACK_PID:-}" ]]; then
         kill "$JACK_PID" 2>/dev/null || true

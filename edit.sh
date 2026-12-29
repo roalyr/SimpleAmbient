@@ -25,21 +25,18 @@ SC_PID=""
 export SPACE_PATCH="$PATCH_FILE"
 
 cleanup() {
-    if [[ -n "$SC_PID" ]]; then
-        kill "$SC_PID" 2>/dev/null || true
-        wait "$SC_PID" 2>/dev/null || true
-    fi
-    pkill -TERM -x scsynth 2>/dev/null || true
+    audio_stop_sc "$SC_PID"
     audio_cleanup_jack
 }
 trap cleanup INT TERM EXIT
 
 audio_wake_lock
+audio_stop_stale_engine
 audio_start_backend "$JACK_LOG"
 
 : >"$ENGINE_LOG"
 echo "Starting ambient space engine (log: $ENGINE_LOG)..."
-audio_run_sc "$SCRIPT_DIR/space/engine.scd" </dev/null >"$ENGINE_LOG" 2>&1 &
+audio_exec_sc "$SCRIPT_DIR/space/engine.scd" </dev/null >"$ENGINE_LOG" 2>&1 &
 SC_PID=$!
 
 sc_ready=0

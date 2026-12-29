@@ -42,7 +42,21 @@ s.waitForBoot({
     ~arcActive = false;
     ~arcEnergyList = [1.0];
     ~arcEnergy = 1.0;
+    ~arcEnergyPrev = 1.0;
+    ~arcStepTime = Main.elapsedTime;
     ~arcGlide = 6.0;
+
+    ~currentArcEnergy = {
+        var elapsed, frac, smoothFrac;
+        if (~arcActive.not) {
+            1.0;
+        } {
+            elapsed = (Main.elapsedTime - ~arcStepTime).max(0.0);
+            frac = (elapsed / (~arcGlide * 0.65).max(0.25)).clip(0.0, 1.0);
+            smoothFrac = frac * frac * (3.0 - (2.0 * frac));
+            ~arcEnergyPrev + ((~arcEnergy - ~arcEnergyPrev) * smoothFrac);
+        };
+    };
 
     ~followBassActive = false;
     ~currentChordRootPc = nil;
@@ -51,7 +65,7 @@ s.waitForBoot({
     // --- Master Reverb, Stereo Image & Limiter Bus ---
     SynthDef(\space_master, { |inBus=0, size=0.88, damp=0.22, mix=0.65, width=1.0, level=0.9, arcSpace=1.0, arcGlide=6.0|
         var gLag, effMix, effWidth, dry, lowDry, lowMono, midHighDry, wetSend, mod1, mod2, wet, midHigh, mid, side, sig;
-        gLag = arcGlide.clip(0.5, 24.0);
+        gLag = arcGlide.clip(0.5, 60.0);
         arcSpace = arcSpace.clip(0.35, 1.15).lag(gLag);
         size = size.clip(0.1, 1.0).lag(1.2);
         damp = damp.clip(0.0, 1.0).lag(1.2);
@@ -90,7 +104,7 @@ s.waitForBoot({
     // --- Layer 1: Warm Open Foundation Pad ---
     SynthDef(\space_void, { |out=0, freq=65, shift=0, warmth=0.4, level=0.3, arcGain=1.0, arcTone=1.0, arcGlide=6.0, fadeIn=2.5, fadeOut=2.5, gate=1|
         var gLag, env, fund, tri, oct, cutoff, sig;
-        gLag = arcGlide.clip(0.5, 24.0);
+        gLag = arcGlide.clip(0.5, 60.0);
         arcGain = arcGain.clip(0.0, 1.3).lag(gLag);
         arcTone = arcTone.clip(0.4, 1.35).lag(gLag);
         freq = (freq * shift.clip(-24, 24).lag(1.05).midiratio).clip(28, 360);
@@ -110,7 +124,7 @@ s.waitForBoot({
     // --- Layer 2: Luminous Drifting Stereo Cloud ---
     SynthDef(\space_nebula, { |out=0, freq=130, shift=0, drift=0.4, brightness=0.45, level=0.25, arcGain=1.0, arcTone=1.0, arcGlide=6.0, fadeIn=2.5, fadeOut=2.5, gate=1|
         var gLag, env, detunes, freqs, voices, filterMod, sig;
-        gLag = arcGlide.clip(0.5, 24.0);
+        gLag = arcGlide.clip(0.5, 60.0);
         arcGain = arcGain.clip(0.0, 1.3).lag(gLag);
         arcTone = arcTone.clip(0.4, 1.35).lag(gLag);
         freq = (freq * shift.clip(-24, 24).lag(0.9).midiratio).clip(45, 1320);
@@ -137,7 +151,7 @@ s.waitForBoot({
     // --- Layer 3: Airy Breezing Solar Wind ---
     SynthDef(\space_solarWind, { |out=0, tone=0.5, gust=0.35, level=0.14, arcGain=1.0, arcTone=1.0, arcGlide=6.0, fadeIn=2.5, fadeOut=2.5, gate=1|
         var gLag, env, noise, f1, f2, f3, ampMod, sig;
-        gLag = arcGlide.clip(0.5, 24.0);
+        gLag = arcGlide.clip(0.5, 60.0);
         arcGain = arcGain.clip(0.0, 1.3).lag(gLag);
         arcTone = arcTone.clip(0.4, 1.35).lag(gLag);
         tone = tone.clip(0.0, 1.0);
@@ -160,7 +174,7 @@ s.waitForBoot({
     // --- Layer 4: Pure Radiant Overtone Mist ---
     SynthDef(\space_shimmer, { |out=0, freq=260, shift=0, density=0.35, level=0.14, arcGain=1.0, arcTone=1.0, arcGlide=6.0, fadeIn=2.5, fadeOut=2.5, gate=1|
         var gLag, env, ratios, amps, freqs, swells, tones, sig;
-        gLag = arcGlide.clip(0.5, 24.0);
+        gLag = arcGlide.clip(0.5, 60.0);
         arcGain = arcGain.clip(0.0, 1.3).lag(gLag);
         arcTone = arcTone.clip(0.4, 1.35).lag(gLag);
         freq = (freq * shift.clip(-24, 24).lag(0.9).midiratio).clip(80, 1800);
@@ -183,7 +197,7 @@ s.waitForBoot({
     // --- Layer 5: Gentle Harmonic Breathing ---
     SynthDef(\space_pulse, { |out=0, freq=110, shift=0, rate=0.10, depth=0.45, level=0.18, arcGain=1.0, arcTone=1.0, arcGlide=6.0, fadeIn=2.5, fadeOut=2.5, gate=1|
         var gLag, env, lfo, fund, fifth, oct, filtFreq, sig;
-        gLag = arcGlide.clip(0.5, 24.0);
+        gLag = arcGlide.clip(0.5, 60.0);
         arcGain = arcGain.clip(0.0, 1.3).lag(gLag);
         arcTone = arcTone.clip(0.4, 1.35).lag(gLag);
         freq = (freq * shift.clip(-24, 24).lag(1.05).midiratio).clip(28, 660);
@@ -205,7 +219,7 @@ s.waitForBoot({
     // --- Layer 6: Soft Distant Starlight Glints ---
     SynthDef(\space_pulsar, { |out=0, freq=440, shift=0, rate=0.30, decay=0.5, level=0.14, arcGain=1.0, arcTone=1.0, arcGlide=6.0, fadeIn=2.5, fadeOut=2.5, gate=1|
         var gLag, env, trigA, trigB, ratios, pings, smeared, sig;
-        gLag = arcGlide.clip(0.5, 24.0);
+        gLag = arcGlide.clip(0.5, 60.0);
         arcGain = arcGain.clip(0.0, 1.3).lag(gLag);
         arcTone = arcTone.clip(0.4, 1.35).lag(gLag);
         freq = (freq * shift.clip(-24, 24).lag(0.9).midiratio).clip(110, 2400);
@@ -232,7 +246,7 @@ s.waitForBoot({
     // --- Layer 7: Serene Celestial Formant Choir ---
     SynthDef(\space_choir, { |out=0, freq=165, shift=0, vowel=0.5, drift=0.4, level=0.20, arcGain=1.0, arcTone=1.0, arcGlide=6.0, fadeIn=2.5, fadeOut=2.5, gate=1|
         var gLag, env, detunes, vib, freqs, raw, vMix, f1, f2, f3, b1, b2, b3, body, sig;
-        gLag = arcGlide.clip(0.5, 24.0);
+        gLag = arcGlide.clip(0.5, 60.0);
         arcGain = arcGain.clip(0.0, 1.3).lag(gLag);
         arcTone = arcTone.clip(0.4, 1.35).lag(gLag);
         freq = (freq * shift.clip(-24, 24).lag(0.9).midiratio).clip(55, 720);
@@ -264,7 +278,7 @@ s.waitForBoot({
     // --- Layer 8: Pure Harmonic Ice Partials ---
     SynthDef(\space_ice, { |out=0, freq=440, shift=0, frost=0.45, drift=0.35, level=0.12, arcGain=1.0, arcTone=1.0, arcGlide=6.0, fadeIn=2.5, fadeOut=2.5, gate=1|
         var gLag, env, ratios, amps, freqs, modIdx, mods, swells, tones, sig;
-        gLag = arcGlide.clip(0.5, 24.0);
+        gLag = arcGlide.clip(0.5, 60.0);
         arcGain = arcGain.clip(0.0, 1.3).lag(gLag);
         arcTone = arcTone.clip(0.4, 1.35).lag(gLag);
         freq = (freq * shift.clip(-24, 24).lag(0.9).midiratio).clip(110, 2400);
@@ -290,7 +304,7 @@ s.waitForBoot({
     // --- Layer 9: Warm Resonant Harmonic Chamber ---
     SynthDef(\space_abyss, { |out=0, freq=95, shift=0, metal=0.4, depth=0.5, level=0.20, arcGain=1.0, arcTone=1.0, arcGlide=6.0, fadeIn=2.5, fadeOut=2.5, gate=1|
         var gLag, env, sub, exc, delTimes, comb, res, sig;
-        gLag = arcGlide.clip(0.5, 24.0);
+        gLag = arcGlide.clip(0.5, 60.0);
         arcGain = arcGain.clip(0.0, 1.3).lag(gLag);
         arcTone = arcTone.clip(0.4, 1.35).lag(gLag);
         freq = (freq * shift.clip(-24, 24).lag(1.05).midiratio).clip(28, 360);
@@ -320,7 +334,7 @@ s.waitForBoot({
     // --- Layer 10: Drifting Luminous Aurora Arc ---
     SynthDef(\space_comet, { |out=0, freq=220, shift=0, speed=0.22, tail=0.6, level=0.16, arcGain=1.0, arcTone=1.0, arcGlide=6.0, fadeIn=2.5, fadeOut=2.5, gate=1|
         var gLag, env, sweep, glideFreq, src, filt, panPos, panned, trail, sig;
-        gLag = arcGlide.clip(0.5, 24.0);
+        gLag = arcGlide.clip(0.5, 60.0);
         arcGain = arcGain.clip(0.0, 1.3).lag(gLag);
         arcTone = arcTone.clip(0.4, 1.35).lag(gLag);
         freq = (freq * shift.clip(-24, 24).lag(0.9).midiratio).clip(55, 1320);
@@ -763,7 +777,7 @@ s.waitForBoot({
             \dur, Pseq(dList, inf),
             \amp, Pfunc({
                 if (~arcActive) {
-                    (baseAmp * ~arcEnergy.clip(0.0, 1.0).linlin(0.0, 1.0, 0.25, 1.05)).clip(0.0, 0.5);
+                    (baseAmp * ~currentArcEnergy.value.clip(0.0, 1.0).linlin(0.0, 1.0, 0.25, 1.05)).clip(0.0, 0.5);
                 } {
                     baseAmp;
                 };
@@ -771,7 +785,7 @@ s.waitForBoot({
             \release, release.asFloat.clip(0.4, 12.0),
             \tone, Pfunc({
                 if (~arcActive) {
-                    (baseTone * ~arcEnergy.clip(0.0, 1.0).linlin(0.0, 1.0, 0.45, 1.12)).clip(0.0, 1.0);
+                    (baseTone * ~currentArcEnergy.value.clip(0.0, 1.0).linlin(0.0, 1.0, 0.45, 1.12)).clip(0.0, 1.0);
                 } {
                     baseTone;
                 };
@@ -848,14 +862,14 @@ s.waitForBoot({
             \dur, Pseq(dList.rotate(chordStep), inf),
             \amp, Pfunc({
                 if (~arcActive) {
-                    (baseAmp * ~arcEnergy.linlin(0.0, 1.0, 0.42, 1.05)).clip(0.0, 0.35);
+                    (baseAmp * ~currentArcEnergy.value.linlin(0.0, 1.0, 0.42, 1.05)).clip(0.0, 0.35);
                 } {
                     baseAmp;
                 };
             }),
             \tone, Pfunc({
                 if (~arcActive) {
-                    (baseTone * ~arcEnergy.linlin(0.0, 1.0, 0.60, 1.15)).clip(0.0, 1.0);
+                    (baseTone * ~currentArcEnergy.value.linlin(0.0, 1.0, 0.60, 1.15)).clip(0.0, 1.0);
                 } {
                     baseTone;
                 };
@@ -915,8 +929,10 @@ s.waitForBoot({
         });
         ~arcActive = true;
         ~arcEnergyList = eList;
+        ~arcEnergyPrev = eList[0];
         ~arcEnergy = eList[0];
-        ~arcGlide = glide.asFloat.clip(0.5, 24.0);
+        ~arcStepTime = Main.elapsedTime;
+        ~arcGlide = glide.asFloat.clip(0.5, 60.0);
         if (~pendingSynths.notNil) {
             ~updateLayerStates.value(~pendingSynths);
         } {
@@ -935,7 +951,13 @@ s.waitForBoot({
                     ~blockMotifOct = ~blockOctsList.wrapAt(idx);
                 };
                 if (~arcActive) {
+                    ~arcEnergyPrev = if (idx == startIdx) {
+                        ~arcEnergyList.wrapAt(idx);
+                    } {
+                        ~currentArcEnergy.value;
+                    };
                     ~arcEnergy = ~arcEnergyList.wrapAt(idx);
+                    ~arcStepTime = Main.elapsedTime;
                     if (~masterSynth.notNil) {
                         ~masterSynth.set(\arcSpace, ~arcEnergy, \arcGlide, ~arcGlide);
                     };
@@ -986,6 +1008,8 @@ s.waitForBoot({
                     arcActive: ~arcActive,
                     arcEnergyList: ~arcEnergyList,
                     arcEnergy: ~arcEnergy,
+                    arcEnergyPrev: ~arcEnergyPrev,
+                    arcStepTime: ~arcStepTime,
                     arcGlide: ~arcGlide,
                     followBassActive: ~followBassActive,
                     currentChordRootPc: ~currentChordRootPc,
@@ -1005,6 +1029,8 @@ s.waitForBoot({
                 ~arcActive = false;
                 ~arcEnergyList = [1.0];
                 ~arcEnergy = 1.0;
+                ~arcEnergyPrev = 1.0;
+                ~arcStepTime = Main.elapsedTime;
                 ~arcGlide = 6.0;
                 ~followBassActive = false;
                 ~currentChordRootPc = nil;
@@ -1037,6 +1063,8 @@ s.waitForBoot({
                     };
                     if (~arcActive) {
                         ~arcEnergy = ~arcEnergyList.wrapAt(~savedMacroIdx);
+                        ~arcEnergyPrev = ~arcEnergy;
+                        ~arcStepTime = Main.elapsedTime;
                     };
                     ~activeSynths = ~pendingSynths;
                     ~updateLayerStates.value(~activeSynths);
@@ -1083,6 +1111,8 @@ s.waitForBoot({
                     ~arcActive = prevState[\arcActive];
                     ~arcEnergyList = prevState[\arcEnergyList];
                     ~arcEnergy = prevState[\arcEnergy];
+                    ~arcEnergyPrev = prevState[\arcEnergyPrev];
+                    ~arcStepTime = prevState[\arcStepTime];
                     ~arcGlide = prevState[\arcGlide];
                     ~followBassActive = prevState[\followBassActive];
                     ~currentChordRootPc = prevState[\currentChordRootPc];

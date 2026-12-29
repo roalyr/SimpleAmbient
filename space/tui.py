@@ -253,6 +253,14 @@ def build_rows() -> list[Row]:
         ),
         Row(
             "field",
+            "Dyn Smooth",
+            lambda s: ("Custom" if s.custom_arc_block is not None else lib.DYNAMICS_SMOOTHNESS_LABELS.get(s.dynamics_smoothness, s.dynamics_smoothness)),
+            lambda s, d: s.cycle_dynamics_smoothness(d),
+            replaces_custom_fn=lambda s: "arc" if s.custom_arc_block is not None else None,
+            hint="Transition smoothness between dynamics blocks (Standard / Smooth / Ultra Smooth)",
+        ),
+        Row(
+            "field",
             "Reverb",
             lambda s: f"{int(round(s.space_mix * 100)):3d}%  {_ascii_bar(s.space_mix, 1.0, 10)}",
             lambda s, d: s.adjust_space_mix(0.05 * d),

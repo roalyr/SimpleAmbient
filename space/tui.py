@@ -790,6 +790,7 @@ class SpaceTUI:
                     self._push_history()
                     try:
                         self.state = ts.PatchState.from_file(chosen)
+                        self._send_ctrl("resetpos")
                         self._write_live_now()
                         self.set_status(f"Loaded {chosen.name} -> crossfading live", 4.0)
                     except Exception as exc:  # noqa: BLE001
@@ -1098,6 +1099,8 @@ class SpaceTUI:
                     replaced = row.replaces_custom_fn(self.state) if row.replaces_custom_fn else None
                     if row.pushes_history or replaced:
                         self._push_history()
+                    if row.pushes_history:
+                        self._send_ctrl("resetpos")
                     row.adjust_fn(self.state, -1)
                     if replaced:
                         self.set_status(f"Replaced custom {replaced} (press [p] to undo)", 4.0)
@@ -1107,6 +1110,8 @@ class SpaceTUI:
                     replaced = row.replaces_custom_fn(self.state) if row.replaces_custom_fn else None
                     if row.pushes_history or replaced:
                         self._push_history()
+                    if row.pushes_history:
+                        self._send_ctrl("resetpos")
                     row.adjust_fn(self.state, 1)
                     if replaced:
                         self.set_status(f"Replaced custom {replaced} (press [p] to undo)", 4.0)
@@ -1116,6 +1121,7 @@ class SpaceTUI:
                 if fn:
                     if row.pushes_history and row.secondary_adjust_fn is None:
                         self._push_history()
+                        self._send_ctrl("resetpos")
                     fn(self.state, -1)
                     self._schedule_write()
             elif ch in (ord("]"), ord("+"), ord("=")):
@@ -1123,6 +1129,7 @@ class SpaceTUI:
                 if fn:
                     if row.pushes_history and row.secondary_adjust_fn is None:
                         self._push_history()
+                        self._send_ctrl("resetpos")
                     fn(self.state, 1)
                     self._schedule_write()
             elif ch == ord(" "):
@@ -1164,6 +1171,7 @@ class SpaceTUI:
                 elif row.adjust_fn:
                     if row.pushes_history:
                         self._push_history()
+                        self._send_ctrl("resetpos")
                     row.adjust_fn(self.state, 1)
                     self._schedule_write()
             elif ch in (ord("m"), ord("M")):
@@ -1177,6 +1185,7 @@ class SpaceTUI:
                 self._push_history()
                 new_seed = ts.PatchState.new_random_seed()
                 self.state = ts.PatchState.from_seed(new_seed, mood=self.mood_filter)
+                self._send_ctrl("resetpos")
                 self._write_live_now()
                 self.set_status(
                     f"Randomized seed {new_seed} ({self.state.mood.title()}, {self.state.root_name} {lib.SCALE_LABELS.get(self.state.scale_name, self.state.scale_name)})",

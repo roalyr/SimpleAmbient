@@ -1130,19 +1130,14 @@ s.waitForBoot({
             loop {
                 var curContent, reqRaw, reqLines, recSec, recOut, ctrlCmd;
                 0.35.wait;
-                if (File.exists(patchPath)) {
-                    curContent = try { File.readAllString(patchPath); } { nil };
-                    if (curContent.notNil and: { curContent.isEmpty.not } and: { curContent != lastContent }) {
-                        lastContent = curContent;
-                        if (~paused.not) {
-                            ~loadPatch.value(false);
-                        };
-                    };
-                };
                 if (ctrlReqPath.notNil and: { ctrlReqPath.isEmpty.not } and: { File.exists(ctrlReqPath) }) {
                     ctrlCmd = try { File.readAllString(ctrlReqPath).stripWhiteSpace; } { "" };
                     try { File.delete(ctrlReqPath); } {};
                     switch(ctrlCmd,
+                        "resetpos", {
+                            ~savedMacroIdx = 0;
+                            ~savedChordStep = 0;
+                        },
                         "pause", {
                             if (~paused.not) {
                                 ~paused = true;
@@ -1165,6 +1160,7 @@ s.waitForBoot({
                             ~paused = false;
                             ~savedMacroIdx = 0;
                             ~savedChordStep = 0;
+                            lastContent = try { File.readAllString(patchPath); } { lastContent };
                             ~loadPatch.value(false);
                             "SPACE_RESTARTED".postln;
                         },
@@ -1189,6 +1185,15 @@ s.waitForBoot({
                             "SPACE_NEXT_BLOCK".postln;
                         }
                     );
+                };
+                if (File.exists(patchPath)) {
+                    curContent = try { File.readAllString(patchPath); } { nil };
+                    if (curContent.notNil and: { curContent.isEmpty.not } and: { curContent != lastContent }) {
+                        lastContent = curContent;
+                        if (~paused.not) {
+                            ~loadPatch.value(true);
+                        };
+                    };
                 };
                 if (renderReqPath.notNil and: { renderReqPath.isEmpty.not } and: { File.exists(renderReqPath) } and: { recActive.not }) {
                     reqRaw = try { File.readAllString(renderReqPath); } { nil };

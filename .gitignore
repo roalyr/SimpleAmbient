@@ -1,6 +1,39 @@
-space/__pycache__/
-*.pyc
-recordings/*.wav
+# Rendered audio outputs
+recordings/
+*.wav
+*.ogg
+*.flac
+*.mp3
+*.aiff
+*.aif
+
+# Python caches & virtual environments
+__pycache__/
+*.py[cod]
+*.pyo
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+
+# Local sessions, runtime logs, temp & env files
+.tui_session.scd
+*.tmp
+*.log
 *.osc
 .env
-.tui_session.scd
+.env.*
+
+# Editor & OS clutter
+*~
+*.swp
+*.swo
+.*.swp
+.*.swo
+*.bak
+*.orig
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

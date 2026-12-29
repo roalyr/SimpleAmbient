@@ -1165,7 +1165,7 @@ s.waitForBoot({
             loop {
                 var curContent, reqRaw, reqLines, recSec, recOut, ctrlCmd;
                 0.35.wait;
-                if (ctrlReqPath.notNil and: { ctrlReqPath.isEmpty.not } and: { File.exists(ctrlReqPath) }) {
+                if (recActive.not and: { ctrlReqPath.notNil } and: { ctrlReqPath.isEmpty.not } and: { File.exists(ctrlReqPath) }) {
                     ctrlCmd = try { File.readAllString(ctrlReqPath).stripWhiteSpace; } { "" };
                     try { File.delete(ctrlReqPath); } {};
                     switch(ctrlCmd,
@@ -1219,7 +1219,7 @@ s.waitForBoot({
                         }
                     );
                 };
-                if (File.exists(patchPath)) {
+                if (recActive.not and: { File.exists(patchPath) }) {
                     curContent = try { File.readAllString(patchPath); } { nil };
                     if (curContent.notNil and: { curContent.isEmpty.not } and: { curContent != lastContent }) {
                         lastContent = curContent;
@@ -1238,14 +1238,28 @@ s.waitForBoot({
                             recOut = reqLines[1];
                             recActive = true;
                             Routine({
+                                ~paused = false;
+                                ~activePlayers.do({ |pl| try { pl.stop; } {}; });
+                                ~activePlayers = List.new;
+                                ~activeSynths = List.new;
+                                ~macroRoutine = nil;
+                                try { ~layerGroup.freeAll; } {};
+                                try { ~masterSynth.free; } {};
+                                ~masterSynth = Synth(\space_master, [\inBus, ~masterBus], ~fxGroup);
+                                ~savedMacroIdx = 0;
+                                ~savedChordStep = 0;
+                                lastContent = try { File.readAllString(patchPath); } { lastContent };
                                 s.recHeaderFormat = "wav";
                                 s.recSampleFormat = "int16";
                                 s.prepareForRecord(recOut, 2);
                                 s.sync;
                                 s.record;
                                 ("SPACE_REC_START: " ++ recOut ++ " (" ++ recSec ++ "s)").postln;
+                                ~loadPatch.value(false);
                                 recSec.wait;
                                 s.stopRecording;
+                                s.sync;
+                                0.25.wait;
                                 ("SPACE_REC_DONE: " ++ recOut).postln;
                                 recActive = false;
                             }).play(AppClock);

@@ -490,6 +490,8 @@ class SpaceTUI:
         self.rec_end_at = 0.0
         self.rec_total_sec = 0.0
         self.rec_out_name = ""
+        self.rec_log_offset: int = 0
+        self.rec_started_in_log: bool = False
         self.rec_ogg_idx: int = 0
         self.rec_ogg_quality: float | None = None
         self.ogg_converting: bool = False
@@ -501,6 +503,9 @@ class SpaceTUI:
         self.has_colors = False
         self._init_colors()
         self._write_live_now()
+
+    def _is_render_locked(self) -> bool:
+        return self.rec_active or self.ogg_converting
 
     def _init_colors(self) -> None:
         try:
@@ -609,12 +614,24 @@ class SpaceTUI:
         except OSError:
             return changed
 
-        # Recording completion check (scan full tail so patch reloads don't hide it)
+        # Recording completion check (read strictly past offset captured at trigger time)
         if self.rec_active:
-            done_idx = tail.rfind("SPACE_REC_DONE:")
-            start_idx = tail.rfind("SPACE_REC_START:")
-            if done_idx > start_idx and done_idx != -1:
+            try:
+                raw = self.engine_log.read_bytes()
+                if len(raw) < self.rec_log_offset:
+                    self.rec_log_offset = 0
+                rec_slice = raw[self.rec_log_offset:].decode("utf-8", errors="replace")
+            except OSError:
+                rec_slice = ""
+
+            if not self.rec_started_in_log and "SPACE_REC_START:" in rec_slice:
+                self.rec_started_in_log = True
+                self.rec_end_at = time.monotonic() + self.rec_total_sec
+                changed = True
+
+            if "SPACE_REC_DONE:" in rec_slice:
                 self.rec_active = False
+                self.rec_started_in_log = False
                 if self.rec_ogg_quality is not None:
                     wav_path = self.recordings_dir / self.rec_out_name
                     ogg_path = wav_path.with_suffix(".ogg")
@@ -630,6 +647,11 @@ class SpaceTUI:
                     threading.Thread(target=_worker, daemon=True).start()
                 else:
                     self.set_status(f"Rendered -> recordings/{self.rec_out_name}", 5.0)
+                changed = True
+            elif time.monotonic() > self.rec_end_at + 15.0:
+                self.rec_active = False
+                self.rec_started_in_log = False
+                self.set_status(f"Render timed out waiting for engine confirmation ({self.rec_out_name}).", 6.0)
                 changed = True
 
         # Only parse loop positions emitted after the most recent patch load
@@ -734,7 +756,16 @@ class SpaceTUI:
         if len(msg_lines) > max_msg_lines:
             msg_lines = msg_lines[:max_msg_lines]
 
-        key_lines = _wrap_tokens(FOOTER_KEY_ITEMS, max_x - 1)
+        locked = self._is_render_locked()
+        if locked:
+            banner = (
+                " [LOCKED] Converting WAV to OGG — all controls disabled until done "
+                if self.ogg_converting
+                else " [LOCKED] Rendering from 0.0s — all controls disabled until done "
+            )
+            key_lines = textwrap.wrap(banner, width=max(1, max_x - 1)) or [banner]
+        else:
+            key_lines = _wrap_tokens(FOOTER_KEY_ITEMS, max_x - 1)
         max_footer_keys = max(1, max_y - body_top - 2 - len(msg_lines))
         if len(key_lines) > max_footer_keys:
             key_lines = key_lines[:max_footer_keys]
@@ -753,11 +784,11 @@ class SpaceTUI:
             if row.kind == "header":
                 hlabel = row.value_fn(self.state) if row.value_fn else row.label
                 hdr = f" -- {hlabel} " + "-" * max(0, max_x - len(hlabel) - 6)
-                safe_addstr(self.stdscr, y, 0, hdr, self._attr(6, curses.A_BOLD))
+                safe_addstr(self.stdscr, y, 0, hdr, self._attr(6, curses.A_BOLD) | (curses.A_DIM if locked else 0))
             else:
                 val = row.value_fn(self.state) if row.value_fn else ""
-                is_sel = r_idx == cur_row_idx
-                is_dim = bool(row.dim_fn and row.dim_fn(self.state))
+                is_sel = (not locked) and (r_idx == cur_row_idx)
+                is_dim = locked or bool(row.dim_fn and row.dim_fn(self.state))
                 prefix = " > " if is_sel else "   "
                 arrows = (" < " + val + " >") if (is_sel and not row.is_bool) else ("   " + val)
                 if is_sel:
@@ -778,8 +809,9 @@ class SpaceTUI:
         # Footer
         fy = max_y - footer_h
         safe_addstr(self.stdscr, fy, 0, "-" * (max_x - 1), self._attr(1))
+        key_attr = self._attr(4, curses.A_BOLD) if locked else curses.A_DIM
         for i, kline in enumerate(key_lines):
-            safe_addstr(self.stdscr, fy + 1 + i, 0, kline, curses.A_DIM)
+            safe_addstr(self.stdscr, fy + 1 + i, 0, kline, key_attr)
         for i, mline in enumerate(msg_lines):
             safe_addstr(self.stdscr, fy + 1 + len(key_lines) + i, 1, mline, msg_attr)
 
@@ -1046,6 +1078,14 @@ class SpaceTUI:
                     self.recordings_dir.mkdir(parents=True, exist_ok=True)
                     out_path = self.recordings_dir / fname
                     try:
+                        if self.engine_log is not None and self.engine_log.exists():
+                            self.rec_log_offset = self.engine_log.stat().st_size
+                        else:
+                            self.rec_log_offset = 0
+                        self.rec_started_in_log = False
+                        self.loop_block = ""
+                        self.loop_chord = ""
+                        self.loop_energy = None
                         self.render_req.parent.mkdir(parents=True, exist_ok=True)
                         tmp = self.render_req.with_suffix(".tmp")
                         tmp.write_text(f"{sec}\n{out_path}\n", encoding="utf-8")
@@ -1057,7 +1097,7 @@ class SpaceTUI:
                         self.rec_ogg_idx = ogg_idx
                         self.rec_ogg_quality = ogg_q
                         ogg_note = f" + .ogg" if ogg_q is not None else ""
-                        self.set_status(f"Rendering {int(round(sec))}s -> recordings/{fname}{ogg_note}...", 4.5)
+                        self.set_status(f"Rendering {int(round(sec))}s from 0.0s -> recordings/{fname}{ogg_note}...", 4.5)
                     except OSError as exc:
                         self.set_status(f"Render trigger failed: {exc}", 5.0)
                     return
@@ -1135,7 +1175,7 @@ class SpaceTUI:
         self.draw()
 
         while True:
-            if self.pending_write and time.monotonic() >= self.write_at:
+            if self.pending_write and not self._is_render_locked() and time.monotonic() >= self.write_at:
                 try:
                     self._write_live_now()
                 except OSError as exc:
@@ -1150,6 +1190,20 @@ class SpaceTUI:
                     if self._poll_telemetry():
                         self.draw()
                 time.sleep(0.03)
+                continue
+
+            if ch == curses.KEY_RESIZE:
+                self.draw()
+                continue
+
+            if self._is_render_locked():
+                self.set_status(
+                    "Converting WAV to OGG — controls disabled until done."
+                    if self.ogg_converting
+                    else "Rendering in progress — controls disabled until done.",
+                    2.5,
+                )
+                self.draw()
                 continue
 
             row = self.rows[self.selectable[self.sel_pos]]

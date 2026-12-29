@@ -339,49 +339,43 @@ MOTIF_PATTERNS: tuple[
 
 # --- Macro Block Pitch Arcs (Key Shifts) & Energy Arcs (Dynamics) ---
 
-# Never stack negative semitone shift + -12 octave drop simultaneously
+# Ordered semitone shift arcs (motifOcts kept at 0 so Shift Target owns motif/chord targeting)
 BLOCK_ARCS: dict[str, tuple[tuple[int, ...], tuple[int, ...]]] = {
-    "drop_fourth": ((0, 0, -5, 0), (0, -12, 0, 0)),
-    "fifth_descent": ((0, 0, -7, -5), (0, -12, 0, 0)),
-    "octave_depth": ((0, 0, 0, 0), (0, -12, -12, 0)),
-    "stepwise_drift": ((0, -2, -5, 0), (0, 0, 0, -12)),
-    "subdominant_wave": ((0, -5, 0, -7), (0, 0, -12, 0)),
-    "steady_horizon": ((0, 0, 0, 0), (0, 0, -12, 0)),
-    # Dark / baritone-safe block arcs (motifOcts stay at 0 so low oct_shift=1 motifs never hit sub-bass)
+    # Still
     "obsidian_stillness": ((0, 0, 0, 0), (0, 0, 0, 0)),
-    "dark_undertow": ((0, 0, -5, -2), (0, 0, 0, 0)),
+    # Descending (narrow -> wide)
     "creeping_halfstep": ((0, -1, -2, 0), (0, 0, 0, 0)),
     "phrygian_shadow": ((0, 1, 0, -2), (0, 0, 0, 0)),
-    # Upward / bright lift & alternating pendulum arcs
-    "rising_fourth": ((0, 0, 5, 0), (0, 0, 0, 0)),
-    "whole_step_lift": ((0, 0, 2, 4), (0, 0, 0, 0)),
-    "chromatic_lift": ((0, 1, 2, 0), (0, 0, 0, 0)),
-    "fifth_ascent": ((0, 0, 7, 5), (0, 0, 0, 0)),
-    "starlight_octaves": ((0, 0, 0, 0), (0, 12, 0, 0)),
-    "pendulum_fourth": ((0, -5, 0, -5), (0, 0, 0, 0)),
+    "drop_fourth": ((0, 0, -5, 0), (0, 0, 0, 0)),
+    "dark_undertow": ((0, 0, -5, -2), (0, 0, 0, 0)),
+    "stepwise_drift": ((0, -2, -5, 0), (0, 0, 0, 0)),
+    "fifth_descent": ((0, 0, -7, -5), (0, 0, 0, 0)),
+    "subdominant_wave": ((0, -5, 0, -7), (0, 0, 0, 0)),
+    # Pendulum (narrow -> wide)
     "pendulum_minor_third": ((0, -3, 0, -3), (0, 0, 0, 0)),
-    "high_low_contrast": ((0, 0, 5, 0), (-12, 0, 0, 0)),
+    "pendulum_fourth": ((0, -5, 0, -5), (0, 0, 0, 0)),
+    # Ascending (narrow -> wide)
+    "chromatic_lift": ((0, 1, 2, 0), (0, 0, 0, 0)),
+    "whole_step_lift": ((0, 0, 2, 4), (0, 0, 0, 0)),
+    "rising_fourth": ((0, 0, 5, 0), (0, 0, 0, 0)),
+    "fifth_ascent": ((0, 0, 7, 5), (0, 0, 0, 0)),
 }
 
 BLOCK_ARC_LABELS: dict[str, str] = {
-    "obsidian_stillness": "Still (no shift)",
-    "steady_horizon": "Steady (motif oct only)",
-    "octave_depth": "Octave Depth (motif -1 oct only)",
-    "drop_fourth": "Drop 4th (all: 0, 0, -5, 0)",
-    "fifth_descent": "5th Descent (all: 0, 0, -7, -5)",
-    "stepwise_drift": "Stepwise Drift (all: 0, -2, -5, 0)",
-    "subdominant_wave": "Subdominant Wave (all: 0, -5, 0, -7)",
-    "dark_undertow": "Dark Undertow (all: 0, 0, -5, -2)",
-    "creeping_halfstep": "Creeping Halfstep (all: 0, -1, -2, 0)",
-    "phrygian_shadow": "Phrygian Shadow (all: 0, +1, 0, -2)",
-    "rising_fourth": "Rising 4th (all: 0, 0, +5, 0)",
-    "whole_step_lift": "Whole Step Lift (all: 0, 0, +2, +4)",
-    "chromatic_lift": "Chromatic Lift (all: 0, +1, +2, 0)",
-    "fifth_ascent": "5th Ascent (all: 0, 0, +7, +5)",
-    "starlight_octaves": "Starlight Octaves (motif +1 oct only)",
-    "pendulum_fourth": "Pendulum 4th (all: 0, -5, 0, -5)",
-    "pendulum_minor_third": "Pendulum b3 (all: 0, -3, 0, -3)",
-    "high_low_contrast": "High/Low Contrast (-1 oct -> +5)",
+    "obsidian_stillness": "Still (0, 0, 0, 0)",
+    "creeping_halfstep": "Creeping Halfstep (0, -1, -2, 0)",
+    "phrygian_shadow": "Phrygian Shadow (0, +1, 0, -2)",
+    "drop_fourth": "Drop 4th (0, 0, -5, 0)",
+    "dark_undertow": "Dark Undertow (0, 0, -5, -2)",
+    "stepwise_drift": "Stepwise Drift (0, -2, -5, 0)",
+    "fifth_descent": "5th Descent (0, 0, -7, -5)",
+    "subdominant_wave": "Subdominant Wave (0, -5, 0, -7)",
+    "pendulum_minor_third": "Pendulum b3 (0, -3, 0, -3)",
+    "pendulum_fourth": "Pendulum 4th (0, -5, 0, -5)",
+    "chromatic_lift": "Chromatic Lift (0, +1, +2, 0)",
+    "whole_step_lift": "Whole Step Lift (0, 0, +2, +4)",
+    "rising_fourth": "Rising 4th (0, 0, +5, 0)",
+    "fifth_ascent": "5th Ascent (0, 0, +7, +5)",
 }
 
 KEY_SHIFT_TARGETS: tuple[str, ...] = ("both", "motif", "chords")

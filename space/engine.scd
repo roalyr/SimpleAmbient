@@ -759,7 +759,7 @@ s.waitForBoot({
                     };
                 };
             }),
-            \ctranspose, Pfunc({ (if (~blockShiftMotif) { ~blockSemi } { 0 }) + ~blockMotifOct }),
+            \ctranspose, Pfunc({ if (~blockShiftMotif) { ~blockSemi + ~blockMotifOct } { 0 } }),
             \dur, Pseq(dList, inf),
             \amp, Pfunc({
                 if (~arcActive) {

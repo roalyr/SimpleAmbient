@@ -229,7 +229,7 @@ def build_rows() -> list[Row]:
             lambda s: ("Custom" if s.custom_blocks_block is not None else lib.BLOCK_ARC_LABELS.get(s.arc_name, _humanize_id(s.arc_name))),
             lambda s, d: s.cycle_blocks_arc(d),
             replaces_custom_fn=lambda s: "blocks" if s.custom_blocks_block is not None else None,
-            hint="Transposes all pitched layers, chords & motif across long blocks",
+            hint="Pitch shift pattern across long blocks (applies to Shift Target)",
         ),
         Row(
             "field",
